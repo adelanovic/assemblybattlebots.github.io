@@ -109,12 +109,82 @@ test('graduate: other correct ways to write the FRONT check pass', () => {
   ]) assert.ok(play('graduate', withMove(body)).ok, body);
 });
 
+test('graduate: FRONT read in one place and a compare of something else elsewhere is not a FRONT decision', () => {
+  // Old false accepts: R0 once held FRONT and dodge later compares R0 (now THREAT_DIST);
+  // R1 once held FRONT and attack later compares R1 (now SCAN_DIST).
+  const dodgeLazy = grad.withDodge.replace(/move:[\s\S]*?move_done:\n {4}RET/, 'move:\n    SPEED 3\n    GET  R0, FRONT\n    RET');
+  assert.notStrictEqual(dodgeLazy, grad.withDodge);
+  for (const [name, src] of [
+    ['withDodge, move reads FRONT into R0', dodgeLazy],
+    ['move reads FRONT into R1', withMove('    SPEED 3\n    GET  R1, FRONT')],
+    ['FRONT overwritten before the compare', withMove('    SPEED 3\n    GET  R0, FRONT\n    MOV  R0, 100\n    CMP  R0, 80\n    JG   move_done\n    TURN 90\nmove_done:')],
+    ['FRONT copied, but the copy overwritten', withMove('    SPEED 3\n    GET  R0, FRONT\n    MOV  [5], R0\n    MOV  [5], 100\n    CMP  [5], 80\n    JG   move_done\n    TURN 90\nmove_done:')],
+    ['FRONT cleared with XOR', withMove('    SPEED 3\n    GET  R0, FRONT\n    XOR  R0, R0\n    CMP  R0, 80\n    JG   move_done\nmove_done:')],
+  ]) for (const seed of SEEDS) {
+    const w = playWorld('graduate', src, seed);
+    assert.ok(!w.mission.result.ok, `${name}, seed ${seed}`);
+    if (!w.robots[1].alive) assert.match(w.mission.result.text, /never checks FRONT/, `${name}, seed ${seed}`);
+  }
+});
+
+test('graduate: FRONT copied, worked on or saved before the compare still counts', () => {
+  for (const body of [
+    '    SPEED 3\n    GET  R0, FRONT\n    MOV  R5, R0\n    CMP  R5, 80\n    JG   move_done\n    TURN 90\nmove_done:',
+    '    SPEED 3\n    GET  R0, FRONT\n    MOV  [5], R0\n    CMP  [5], 80\n    JG   move_done\n    TURN 90\nmove_done:',
+    '    SPEED 3\n    MOV  R3, 7\n    GET  [R3+1], FRONT\n    MOV  R5, [8]\n    CMP  R5, 80\n    JG   move_done\n    TURN 90\nmove_done:',
+    '    SPEED 3\n    GET  R0, FRONT\n    SUB  R0, 80\n    CMP  R0, 0\n    JG   move_done\n    TURN 90\nmove_done:',
+    '    SPEED 3\n    GET  R0, FRONT\n    PUSH R0\n    POP  R6\n    CMP  80, R6\n    JL   move_done\n    TURN 90\nmove_done:',
+  ]) for (const seed of SEEDS) assert.ok(play('graduate', withMove(body), seed).ok, `seed ${seed}: ${body}`);
+});
+
+test('a FRONT compare counts when its jump runs, even if the jump is never taken', () => {
+  // FRONT is never -1, so JE never jumps; the decision still ran.
+  const src = withMove('    SPEED 3\n    GET  R0, FRONT\n    CMP  R0, -1\n    JE   move_done\nmove_done:');
+  const w = playWorld('graduate', src);
+  const je = w.robots[0].vm.program.findIndex((i) => i.op === 'JE' && i.line);
+  assert.ok(w.robots[0].vm.counts[je] > 0, 'the JE ran');
+  assert.ok(w.robots[0].vm.observer.decided);
+  // A compare with no jump after it never decides.
+  const noJump = playWorld('graduate', withMove('    SPEED 3\n    GET  R0, FRONT\n    CMP  R0, -1'));
+  assert.ok(!noJump.robots[0].vm.observer.decided);
+});
+
+test('FRONT tracking: resets with the CPU, starts clean on a new CPU, and changes nothing about how robots run', () => {
+  const def = M('explore');
+  const w = BB.buildMission(def, BB.assemble(def.solution), 1);
+  for (let t = 0; t < 30; t++) w.step();
+  const vm = w.robots[0].vm;
+  assert.ok(vm.observer.decided, 'decided after running');
+  vm.regs[0] = 5;
+  vm.reset();
+  assert.ok(!vm.observer.decided, 'reset clears the decision');
+  assert.ok(vm.observer.regs.every((x) => x === 0) && vm.observer.mem.every((x) => x === 0) && !vm.observer.stack.length, 'reset clears the marks');
+  // A swapped-in CPU is followed from scratch.
+  const w2 = BB.buildMission(def, BB.assemble(def.solution), 1);
+  for (let t = 0; t < 30; t++) w2.step();
+  w2.robots[0].vm = new BB.VM(BB.assemble('E\nmain:\n    SPEED 3\n    WAIT\n    JMP  main').program, w2.makeIO(w2.robots[0]));
+  w2.step();
+  assert.ok(w2.robots[0].vm.observer && !w2.robots[0].vm.observer.decided, 'new CPU has no old decision');
+  // Same run with and without the tracker: identical positions, cycles and counts.
+  const plain = BB.buildMission({ ...def, watchFront: false }, BB.assemble(def.solution), 3);
+  const watched = BB.buildMission(def, BB.assemble(def.solution), 3);
+  assert.strictEqual(plain.robots[0].vm.observer, null);
+  for (let t = 0; t < 400; t++) { plain.step(); watched.step(); }
+  const [a, b] = [plain.robots[0], watched.robots[0]];
+  assert.deepStrictEqual([a.x, a.y, a.heading, a.vm.totalCycles, Array.from(a.vm.counts)], [b.x, b.y, b.heading, b.vm.totalCycles, Array.from(b.vm.counts)]);
+  // Missions that don't need FRONT don't pay for it.
+  assert.strictEqual(BB.buildMission(M('drive'), BB.assemble(M('drive').starter), 1).robots[0].vm.observer, null);
+});
+
 test('explore: the FRONT decision must really run', () => {
   const ex = M('explore');
   for (const seed of SEEDS) assert.ok(play('explore', ex.solution, seed).ok, `solution seed ${seed}`);
   // A FRONT check after the loop's JMP never runs, so this is still only a circle.
   const dead = 'E\nmain:\n    SPEED 3\n    TURN 3\n    WAIT\n    JMP  main\n    GET  R0, FRONT\n    CMP  R0, 80\n    JG   main';
   assert.match(play('explore', dead).text, /never decides anything with FRONT/);
+  // Reading FRONT, then deciding on something else, is still only a circle.
+  const other = 'E\nmain:\n    SPEED 3\n    GET  R0, FRONT\n    GET  R1, HEALTH\n    CMP  R1, 0\n    JL   main\n    TURN 3\n    WAIT\n    JMP  main';
+  assert.match(play('explore', other).text, /never decides anything with FRONT/);
 });
 
 // ------------------------------------------------------------------ laps

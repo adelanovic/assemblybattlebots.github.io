@@ -39,6 +39,10 @@
       // { line, asm, note }; `lastStop` says why the run ended.
       this.trace = null;
       this.lastStop = null;  // 'wait' | 'halt' | 'fault' | 'break' | 'budget'
+      // Optional watcher (missions use one to follow sensor values through the
+      // program): `before(vm, ins)` runs just before each instruction executes,
+      // and `reset()` runs when the CPU resets. It never changes what runs.
+      this.observer = null;
       this.reset();
     }
 
@@ -56,6 +60,7 @@
       this.faultLine = 0;    // source line of the faulting instruction
       this.totalCycles = 0;
       this.counts = new Uint32Array(this.program.length); // times each instruction ran
+      if (this.observer) this.observer.reset();
     }
 
     /** Line number of the next instruction to execute (for the debugger). */
@@ -93,6 +98,7 @@
         const at = this.pc++;
         let yielded = false, faultMsg = null;
         try {
+          if (this.observer) this.observer.before(this, ins);
           yielded = this.exec(ins);
         } catch (e) {
           faultMsg = e instanceof VMFault ? e.message : `internal error: ${e.message}`;

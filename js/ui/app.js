@@ -103,6 +103,13 @@
     return !!dt && !!dt.types && Array.prototype.indexOf.call(dt.types, 'Files') >= 0;
   }
 
+  /** Width of a roster card's health bar, 0..100. Like the arena's bars: missions give some robots more health. */
+  function healthPercent(r) {
+    if (!r) return 0;
+    const pct = (r.health / (r.maxHealth || C.MAX_HEALTH)) * 100;
+    return Math.max(0, Math.min(100, pct));
+  }
+
   /** Tab list keys: the tab index that ←/→/Home/End moves to from `i` of `n`, or -1 for other keys. */
   function tabKeyTarget(key, i, n) {
     if (key === 'ArrowRight') return (i + 1) % n;
@@ -116,6 +123,35 @@
   const isHelpKey = (ev) => ev.key === '?' || (ev.key === '/' && ev.shiftKey && !ev.ctrlKey && !ev.metaKey);
 
   const $ = (sel) => document.querySelector(sel);
+
+  /**
+   * A selector for the control `el` that still matches after its panel is rebuilt
+   * (mission bar and mission list buttons), or null when there is no stable twin.
+   */
+  function focusTwin(el) {
+    const d = el.dataset || {};
+    if (d.mb) return `[data-mb="${d.mb}"]`;
+    if (d.mission) return `[data-mission="${d.mission}"]`;
+    if (el.hasAttribute && el.hasAttribute('data-reset-progress')) return '[data-reset-progress]';
+    if (el.id) return `#${el.id}`;
+    if (el.tagName === 'SUMMARY') return 'summary';
+    return null;
+  }
+
+  /**
+   * Replace box's HTML. If focus was inside it, put focus on the same control afterwards
+   * (or on `fallback`), so a rebuild never drops it to the page. Focus elsewhere is left alone.
+   */
+  function rebuildKeepingFocus(box, html, fallback) {
+    const active = document.activeElement;
+    const inside = !!active && active !== box && typeof box.contains === 'function' && box.contains(active);
+    const twin = inside ? focusTwin(active) : null;
+    box.innerHTML = html;
+    if (!inside) return;
+    let target = twin && typeof box.querySelector === 'function' ? box.querySelector(twin) : null;
+    if (!target || target.disabled || target.hidden) target = fallback ? $(fallback) : null;
+    if (target && !target.hidden) target.focus();
+  }
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
   /**
@@ -144,6 +180,7 @@
     static fileNameFor = fileNameFor;
     static dragHasFiles = dragHasFiles;
     static tabKeyTarget = tabKeyTarget;
+    static healthPercent = healthPercent;
 
     /**
      * One robot from the saved roster, checked field by field, since a save can be
@@ -690,34 +727,53 @@
     }
 
     loadFiles(files) {
-      const text = [...files].filter((f) => /\.(asm|txt)$/i.test(f.name) || !f.type || f.type.startsWith('text'));
-      // A robot program is a few KB; a huge file would freeze the editor.
-      const tooBig = text.filter((f) => f.size > MAX_FILE_BYTES).map((f) => f.name);
-      if (tooBig.length) this.flash(`${tooBig.join(', ')} ${tooBig.length > 1 ? 'are' : 'is'} too big to be a robot program (over 100 KB), so it wasn't loaded.`, 6000);
-      const list = text.filter((f) => f.size <= MAX_FILE_BYTES);
-      if (!list.length) return;
+      const all = [...files];
+      if (!all.length) return;
+      const isText = (f) => /\.(asm|txt)$/i.test(f.name) || !f.type || f.type.startsWith('text');
+      const skipped = {
+        unsupported: all.filter((f) => !isText(f)).map((f) => f.name),
+        // A robot program is a few KB; a huge file would freeze the editor.
+        tooBig: all.filter((f) => isText(f) && f.size > MAX_FILE_BYTES).map((f) => f.name),
+        failed: [],
+      };
+      const list = all.filter((f) => isText(f) && f.size <= MAX_FILE_BYTES);
       let pending = list.length;
-      let last = null;
-      const failed = [];
-      const done = () => { if (--pending === 0 && last) this.afterLoad(last, list.length - failed.length, failed); };
+      let last = null, loaded = 0;
+      // One message once every file is done, naming every file that was left out and why.
+      const done = () => { if (--pending <= 0) this.afterLoad(last, loaded, skipped); };
+      if (!list.length) { done(); return; }
       for (const f of list) {
         const reader = new FileReader();
         reader.onload = () => {
           last = this.addEntry(f.name, String(reader.result), { select: false, keepName: true });
+          loaded++;
           done();
         };
-        // If nothing loads, this message is the last word.
-        reader.onerror = () => { failed.push(f.name); this.flash(`Could not read ${failed.join(', ')}.`); done(); };
+        reader.onerror = () => { skipped.failed.push(f.name); done(); };
         reader.readAsText(f);
       }
     }
 
-    afterLoad(last, count, failed = []) {
-      this.persist();
-      this.select(last.id);
-      this.resetMatch();
-      const skipped = failed.length ? ` Could not read ${failed.join(', ')}.` : '';
-      this.flash(`Loaded ${count} file${count > 1 ? 's' : ''}.${skipped}`);
+    /** The message after loading files: how many loaded, then each file left out and why. */
+    static loadMessage(count, { unsupported = [], tooBig = [], failed = [] } = {}) {
+      const names = (list) => list.join(', ');
+      const isAre = (list) => (list.length > 1 ? 'are' : 'is');
+      const notes = [];
+      if (tooBig.length) notes.push(`${names(tooBig)} ${isAre(tooBig)} too big to be a robot program (over 100 KB).`);
+      if (unsupported.length) notes.push(`${names(unsupported)} ${isAre(unsupported)} not a text file. Robot programs are .asm or .txt files.`);
+      if (failed.length) notes.push(`Could not read ${names(failed)}.`);
+      const head = count ? `Loaded ${count} file${count > 1 ? 's' : ''}.` : 'No files were loaded.';
+      return { text: [head, ...notes].join(' '), problems: notes.length > 0 };
+    }
+
+    afterLoad(last, count, skipped = {}) {
+      if (last) {
+        this.persist();
+        this.select(last.id);
+        this.resetMatch();
+      }
+      const { text, problems } = App.loadMessage(count, skipped);
+      this.flash(text, problems ? 8000 : 3500);
     }
 
     /** Keys on a focused row of the error list or the last-tick list (rows with data-line). */
@@ -847,7 +903,7 @@
           text = `HP ${Math.ceil(r.health)} · shots ${r.stats.shots} · hits ${r.stats.hits}`;
         }
         swatch.style.background = r ? r.color : '#444';
-        fill.style.width = `${r ? (r.health / C.MAX_HEALTH) * 100 : 0}%`;
+        fill.style.width = `${healthPercent(r)}%`;
         fill.style.background = r ? r.color : '#444';
         status.textContent = text;
         status.className = `card-status ${cls}`;
@@ -1362,7 +1418,12 @@
 
     // ------------------------------------------------------------ missions
 
-    startMission(id) {
+    /**
+     * Play mission `id`. focus: true when started from the keyboard; the button that started it
+     * is gone (redrawn, disabled or hidden), so focus moves to the mission's heading instead of
+     * falling to the page. Mouse starts leave focus alone, so Space keeps meaning Start/Pause.
+     */
+    startMission(id, { focus = false } = {}) {
       const def = BB.MISSIONS.find((m) => m.id === id);
       if (!def) return;
       this.persist(); // keep the current mission's latest edits before switching
@@ -1375,6 +1436,37 @@
       this.resetMatch();
       this.renderMissionBar();
       this.renderMissions();
+      if (focus) this.focusMissionHeading();
+    }
+
+    /** Keyboard focus to the mission bar's heading (it has tabindex="-1"). */
+    focusMissionHeading() {
+      const head = $('#mb-head');
+      if (head && !$('#mission-bar').hidden) head.focus();
+    }
+
+    /**
+     * The mission bar's buttons. keyboard: activated by Enter/Space, so focus is moved somewhere
+     * sensible after the button it was on disappears.
+     */
+    missionBarAction(action, { keyboard = false } = {}) {
+      if (!this.mission) return;
+      if (action === 'next') {
+        const next = BB.MISSIONS[BB.MISSIONS.indexOf(this.mission) + 1];
+        if (next) this.startMission(next.id, { focus: keyboard });
+      } else if (action === 'restart') {
+        this.restartMissionCode({ focus: keyboard });
+      } else if (action === 'answer') {
+        this.showAnswer = this.mission.id;
+        this.hintOpen = true;
+        this.renderMissionBar();
+        const answer = $('#mb-answer');
+        if (keyboard && answer) answer.focus(); // the button became the answer: read it next
+      } else {
+        this.select(this.entries.length ? this.entries[0].id : null);
+        // Back to the player's own robot: its code, or "+ New robot" when there is none.
+        if (keyboard) { if (this.selected) this.editor.focus(); else $('#btn-new').focus(); }
+      }
     }
 
     /**
@@ -1406,11 +1498,11 @@
     }
 
     /** Throw away the player's code for this mission and start from the starter. */
-    restartMissionCode() {
+    restartMissionCode({ focus = false } = {}) {
       if (!this.mission || !confirm('Start this mission over? Your changes to its code will be lost.')) return;
       this.missionEntry.source = this.missionEntry.draft = this.mission.starter; // startMission saves, then reloads, this
       this.missionEntry.breakpoints.clear(); // they were lines of the old code
-      this.startMission(this.mission.id);
+      this.startMission(this.mission.id, { focus });
     }
 
     renderMissions() {
@@ -1432,16 +1524,17 @@
         return `<h3 class="unit-title">Unit ${n + 1}: ${esc(u.title)} <span class="unit-progress">${finished} / ${ms.length}</span></h3>
           <ol class="mission-list">${ms.map(card).join('')}</ol>`;
       }).join('');
-      box.innerHTML = `
+      rebuildKeepingFocus(box, `
         <p class="missions-intro">Short challenges that each teach one idea. Fix the starter code, then press <b>▶ Start</b>: it always runs the code in the editor.
           Hover over any instruction in the editor to see what it does, or open the Reference tab to see them all.</p>
         ${units}
         ${all ? '<p class="missions-done">🏆 All missions complete! Now build your own robot from scratch and battle your friends.</p>' : ''}
-        <p class="missions-reset"><button data-reset-progress title="For shared computers: clears the ✓ marks, hints and mission code saved in this browser">Reset mission progress…</button></p>`;
+        <p class="missions-reset"><button data-reset-progress title="For shared computers: clears the ✓ marks, hints and mission code saved in this browser">Reset mission progress…</button></p>`,
+        '#tabbtn-missions');
     }
 
     /** Shared computers: clear the mission progress and mission code saved in this browser. The roster stays. */
-    resetMissionProgress() {
+    resetMissionProgress({ focus = false } = {}) {
       if (!confirm('Reset all mission progress? This clears the ✓ marks, unlocked hints and mission code saved in this browser. Your robots stay.')) return;
       this.missionState = { done: [], code: {}, fails: {} };
       this.hintOpen = false;
@@ -1449,10 +1542,12 @@
       if (this.mission) {
         this.missionEntry.source = this.missionEntry.draft = this.mission.starter;
         this.missionEntry.breakpoints.clear();
-        this.startMission(this.mission.id); // saves the starter, then reloads it
+        // Saves the starter, then reloads it. This shows the Editor tab, so focus follows to the mission.
+        this.startMission(this.mission.id, { focus });
       } else {
         this.persist();
-        this.renderMissions();
+        this.renderMissions(); // keeps focus on the redrawn Reset button
+        if (focus) { const b = $('#missions [data-reset-progress]'); if (b) b.focus(); }
       }
       this.flash('Mission progress reset.');
     }
@@ -1461,18 +1556,19 @@
       const bar = $('#mission-bar');
       const m = this.mission;
       bar.hidden = !m;
-      if (!m) { bar.innerHTML = ''; return; }
+      if (!m) { rebuildKeepingFocus(bar, '', '#btn-run'); return; }
       const i = BB.MISSIONS.indexOf(m), next = BB.MISSIONS[i + 1];
       const passed = this.world && this.world.mission && this.world.mission.result && this.world.mission.result.ok;
       // Help grows with failed attempts: the hint, then a bigger hint (2 fails), then a working answer (4).
       const fails = this.missionState.fails[m.id] || 0;
       const more = fails >= 4 ? ' (more help is ready)' : fails >= 2 ? ' (a bigger hint is ready)' : '';
       const answer = fails < 4 ? ''
-        : this.showAnswer === m.id ? `<p><b>A working answer:</b> try typing it in yourself, that's how it sticks!</p><pre class="mb-answer">${esc(m.solution)}</pre>`
+        : this.showAnswer === m.id ? `<p><b>A working answer:</b> try typing it in yourself, that's how it sticks!</p><pre class="mb-answer" id="mb-answer" tabindex="-1">${esc(m.solution)}</pre>`
         : '<p><button data-mb="answer">Show me a working answer</button></p>';
-      bar.innerHTML = `
-        <div class="mb-head"><span class="mb-tag">Mission ${i + 1} of ${BB.MISSIONS.length}</span> <b>${esc(m.title)}</b>
-          ${this.missionState.done.includes(m.id) ? '<span class="mb-done">✓ complete</span>' : ''}</div>
+      // An attempt finishing redraws the bar: focus on one of its buttons stays on that button.
+      rebuildKeepingFocus(bar, `
+        <h2 class="mb-head" id="mb-head" tabindex="-1"><span class="mb-tag">Mission ${i + 1} of ${BB.MISSIONS.length}</span> <b>${esc(m.title)}</b>
+          ${this.missionState.done.includes(m.id) ? '<span class="mb-done">✓ complete</span>' : ''}</h2>
         <div class="mb-goal">${esc(m.goal)}</div>
         <details class="mb-hint"${this.hintOpen ? ' open' : ''}><summary>Need a hint?${more}</summary>
           <p>${esc(m.hint)}</p>
@@ -1482,7 +1578,7 @@
           ${passed && next ? `<button data-mb="next" class="primary">Next mission: ${esc(next.title)} →</button>` : ''}
           <button data-mb="restart" title="Throw away your changes and load the starter code again">Start over</button>
           <button data-mb="exit" title="Go back to your own robots">Exit mission</button>
-        </div>`;
+        </div>`, '#mb-head');
     }
 
     // ------------------------------------------------------------ persistence
@@ -1656,12 +1752,13 @@
       this.bindSplitter();
 
       // First visit: a short welcome that points beginners at the missions.
-      $('#welcome-mission').onclick = () => { this.closeWelcome(); this.startMission(BB.MISSIONS[0].id); };
+      // ev.detail is 0 for Enter/Space on a button: those move focus on, mouse clicks don't.
+      $('#welcome-mission').onclick = (ev) => { this.closeWelcome(); this.startMission(BB.MISSIONS[0].id, { focus: ev.detail === 0 }); };
       $('#welcome-explore').onclick = () => this.lookAround();
       $('#missions').addEventListener('click', (ev) => {
         const b = ev.target.closest('[data-mission]');
-        if (b) this.startMission(b.dataset.mission);
-        else if (ev.target.closest('[data-reset-progress]')) this.resetMissionProgress();
+        if (b) this.startMission(b.dataset.mission, { focus: ev.detail === 0 });
+        else if (ev.target.closest('[data-reset-progress]')) this.resetMissionProgress({ focus: ev.detail === 0 });
       });
       // Remember whether the hint box is open, so redrawing the bar after an attempt keeps it that way.
       $('#mission-bar').addEventListener('toggle', (ev) => {
@@ -1669,11 +1766,7 @@
       }, true);
       $('#mission-bar').addEventListener('click', (ev) => {
         const b = ev.target.closest('[data-mb]');
-        if (!b || !this.mission) return;
-        if (b.dataset.mb === 'next') this.startMission(BB.MISSIONS[BB.MISSIONS.indexOf(this.mission) + 1].id);
-        else if (b.dataset.mb === 'restart') this.restartMissionCode();
-        else if (b.dataset.mb === 'answer') { this.showAnswer = this.mission.id; this.hintOpen = true; this.renderMissionBar(); }
-        else this.select(this.entries.length ? this.entries[0].id : null);
+        if (b) this.missionBarAction(b.dataset.mb, { keyboard: ev.detail === 0 });
       });
       this.editor.onGutterClick((line) => this.toggleBreakpoint(line));
 

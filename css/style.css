@@ -290,6 +290,10 @@ button.card-name:focus-visible { outline: 2px solid var(--accent); outline-offse
   margin-bottom: 8px; padding: 8px 10px; border: 1px solid rgba(102, 209, 122, .45);
   border-radius: 6px; background: rgba(102, 209, 122, .07); font-size: 13px;
 }
+/* A heading for screen readers (focus lands here after starting a mission by keyboard), styled as the plain line it was. */
+.mission-bar .mb-head { margin: 0; font-size: inherit; font-weight: normal; }
+.mission-bar .mb-head:focus, .mission-bar .mb-answer:focus { outline: none; }
+.mission-bar .mb-head:focus-visible, .mission-bar .mb-answer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 .mission-bar .mb-tag { color: var(--good); font-size: 11px; text-transform: uppercase; letter-spacing: 1px; margin-right: 6px; }
 .mission-bar .mb-done { color: var(--good); margin-left: 6px; }
 .mission-bar .mb-goal { margin: 4px 0; }

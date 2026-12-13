@@ -1,5 +1,7 @@
 # Balance report
 
+These measurements predate the exact projectile collision checks added after v1.0.1. Glancing shots and shots across obstacle corners can now resolve differently, so the figures below are historical; rerun the experiments to measure the current engine.
+
 Measured on 2026-10-27 with the current rules (including the FRONT corner fix, which moved a few counts by 1 or 2): per-robot `RAND` streams, width-based scan range (`SCAN_RANGE_FACTOR` 2400) and mud (`MUD_MAX_SPEED` 2). All figures come from [balance-results.json](balance-results.json). The report covers the five stock example robots in headless simulations; it does not cover custom robots, browser layout or accessibility.
 
 An earlier review (2026-10-07) found five correctness issues. Four are fixed: FRONT now measures swept-body clearance, playback runs on elapsed time with bounded catch-up, robot contacts are resolved iteratively, and CLI integer options are validated. The fifth, an emptied roster coming back as the examples after a reload, is now intended behavior; see [Open issues](#open-issues).

@@ -633,7 +633,7 @@
         color: r.color,
         shot: r.appearance.shot, // looks only, kept from when it was fired
         x: r.x + dx * muzzle, y: r.y + dy * muzzle,
-        px: r.x, py: r.y,
+        px: r.x, py: r.y, fresh: true, // moveProjectiles checks walls from the centre
         vx: dx * C.BULLET_SPEED, vy: dy * C.BULLET_SPEED,
       });
       // The renderer drains events after several ticks, so they carry the state at the time of the shot.
@@ -641,30 +641,53 @@
     }
 
     moveProjectiles() {
-      const SUB = 4;
+      // Each tick a bullet sweeps a straight segment, so it can't skip a wall corner between samples.
+      // A new bullet's segment starts at its robot's centre: the muzzle sits 4 units past the body, and a
+      // wall or corner in that gap stops the shot. Enemies are only hit from the muzzle on, as before.
       const R = C.ROBOT_RADIUS;
       const survivors = [];
-      outer: for (const p of this.projectiles) {
+      for (const p of this.projectiles) {
+        const len = Math.hypot(p.vx, p.vy);
+        const dx = p.vx / len, dy = p.vy / len;
+        let ox = p.x, oy = p.y, lead = 0; // walls are checked from (ox, oy); the muzzle is `lead` along
+        if (p.fresh) { ox = p.px; oy = p.py; lead = Math.hypot(p.x - ox, p.y - oy); delete p.fresh; }
         p.px = p.x; p.py = p.y;
-        for (let s = 0; s < SUB; s++) {
-          p.x += p.vx / SUB; p.y += p.vy / SUB;
-          if (p.x < 0 || p.x > this.width || p.y < 0 || p.y > this.height ||
-              this.obstacles.some((o) => G.pointInRect(p.x, p.y, o))) {
-            this.emit({ type: 'spark', x: p.x, y: p.y });
-            continue outer;
+        const reach = lead + len;
+        // Earliest wall along the segment; a robot is hit only if it is strictly nearer.
+        let wallAt = reach + 1;
+        const exit = (o, d, hi) => (d > 0 ? (hi - o) / d : d < 0 ? -o / d : Infinity);
+        const out = Math.min(exit(ox, dx, this.width), exit(oy, dy, this.height));
+        if (out < reach) wallAt = Math.max(0, out);
+        for (const o of this.obstacles) wallAt = Math.min(wallAt, G.rayRect(ox, oy, dx, dy, o));
+        let hit = null, hitAt = Math.min(wallAt, reach + 1);
+        const shooter = this.robots[p.owner];
+        for (const r of this.robots) {
+          if (!r.alive || !this.isEnemy(r, shooter)) continue; // no friendly fire
+          const fx = p.x - r.x, fy = p.y - r.y;
+          const b = fx * dx + fy * dy, c = fx * fx + fy * fy - R * R;
+          let t;
+          if (c <= 0) t = 0;
+          else {
+            const disc = b * b - c;
+            if (disc < 0) continue;
+            t = -b - Math.sqrt(disc);
+            if (t < 0) continue;
           }
-          for (const r of this.robots) {
-            if (!r.alive || !this.isEnemy(r, this.robots[p.owner])) continue; // no friendly fire
-            if ((r.x - p.x) ** 2 + (r.y - p.y) ** 2 <= R * R) {
-              const owner = this.robots[p.owner];
-              owner.stats.hits++;
-              this.damage(r, C.BULLET_DAMAGE, owner, 'shot');
-              this.emit({ type: 'hit', x: p.x, y: p.y, color: r.color, robot: r.id, rx: r.x, ry: r.y, heading: r.heading });
-              continue outer;
-            }
-          }
+          if (t > len) continue;
+          if (lead + t < hitAt) { hit = r; hitAt = lead + t; }
         }
-        survivors.push(p);
+        if (hit) {
+          p.x = ox + dx * hitAt; p.y = oy + dy * hitAt;
+          shooter.stats.hits++;
+          this.damage(hit, C.BULLET_DAMAGE, shooter, 'shot');
+          this.emit({ type: 'hit', x: p.x, y: p.y, color: hit.color, robot: hit.id, rx: hit.x, ry: hit.y, heading: hit.heading });
+        } else if (wallAt <= reach) {
+          p.x = ox + dx * wallAt; p.y = oy + dy * wallAt;
+          this.emit({ type: 'spark', x: p.x, y: p.y });
+        } else {
+          p.x += p.vx; p.y += p.vy;
+          survivors.push(p);
+        }
       }
       this.projectiles = survivors;
     }

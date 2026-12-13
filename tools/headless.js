@@ -6,6 +6,10 @@
 //   node tools/headless.js --rounds 20 examples/*.asm  tournament over seeds 1..20
 //   node tools/headless.js --arena random ...          classic (default) | random | open
 //   node tools/headless.js --teams 2 a b c d             team match: first 2 files = team A, next 2 = team B
+//
+// PowerShell and cmd.exe pass "examples/*.asm" through as typed, so * and ? in the
+// file name part are expanded here too (sorted by name). Shells that expand them
+// first are unaffected: a name that exists as a file is always used as it is.
 'use strict';
 const fs = require('fs');
 const BB = require('./load-core')();
@@ -35,6 +39,30 @@ ${USAGE}`); process.exit(2); }
 if (!files.length) {
   console.error(USAGE);
   process.exit(2);
+}
+
+/** Files matching `pattern` (* and ? in the last part only), sorted; or an error message. */
+function expandWildcard(pattern) {
+  const cut = Math.max(pattern.lastIndexOf('/'), pattern.lastIndexOf('\\'));
+  const dirText = pattern.slice(0, cut + 1), namePattern = pattern.slice(cut + 1);
+  if (/[*?]/.test(dirText)) return { error: `can't expand ${pattern}: * and ? only work in the file name, not in folder names` };
+  let names;
+  try { names = fs.readdirSync(dirText || '.'); } catch { return { error: `can't expand ${pattern}: no folder ${dirText}` }; }
+  const toRegex = (c) => (c === '*' ? '.*' : c === '?' ? '.' : c.replace(/[.+^${}()|[\]\\]/, '\\$&'));
+  // Windows file names ignore case, so its wildcards do too.
+  const re = new RegExp(`^${[...namePattern].map(toRegex).join('')}$`, process.platform === 'win32' ? 'i' : '');
+  const matches = names
+    .filter((n) => re.test(n) && (namePattern[0] === '.' || n[0] !== '.')) // like shells: * skips hidden files
+    .filter((n) => { try { return fs.statSync(dirText + n).isFile(); } catch { return false; } })
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) // by code point, the same on every machine
+    .map((n) => dirText + n);
+  return matches.length ? { files: matches } : { error: `no files match ${pattern}` };
+}
+for (let i = files.length - 1; i >= 0; i--) {
+  if (!/[*?]/.test(files[i]) || fs.existsSync(files[i])) continue;
+  const res = expandWildcard(files[i]);
+  if (res.error) { console.error(res.error); process.exit(2); }
+  files.splice(i, 1, ...res.files);
 }
 
 const entries = [];

@@ -23,7 +23,7 @@ npm test              # assembler, VM and simulation tests
 npm run match         # one headless match between the examples, printed to the terminal
 npm run tournament    # 50 seeds, win counts per robot
 node tools/headless.js --seed 7 my_bot.asm examples/hunter.asm
-node tools/headless.js --rounds 50 --arena random my_bot.asm examples/*.asm   # test across 50 random maps
+node tools/headless.js --rounds 50 --arena random my_bot.asm "examples/*.asm" # test across 50 random maps
 node tools/headless.js --teams 2 a.asm b.asm c.asm d.asm   # 2v2: first two files are team A, the rest team B
 npm run build         # regenerate examples/*.asm, docs/LANGUAGE.md and index.html ?v= tags (run after editing JS or CSS)
 node tools/balance.js 20 --out docs/balance-results.json  # compare arenas, bot constants, rules and 1v1 duels

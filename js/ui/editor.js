@@ -9,6 +9,7 @@
   const { INSTRUCTION_MAP, SENSOR_MAP } = BB.ISA;
 
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
 
   function highlightLine(line, index) {
     if (index === 0) return `<span class="t-name">${esc(line)}</span>`;
@@ -438,6 +439,11 @@
     onKey(e) {
       const ta = this.input;
       const c = this.completion;
+      // Esc then Tab moves on to the next button, so keyboard users can leave the editor.
+      // Tracked before anything else: Esc that only closes the suggestion list still counts,
+      // and a bare modifier press (Shift for Shift+Tab) doesn't cancel it.
+      const leaving = this.escPressed;
+      if (!MODIFIER_KEYS.has(e.key)) this.escPressed = e.key === 'Escape';
       if (e.key === 'F9' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         // The keyboard way to click a line number: set or clear a breakpoint on the caret's line.
         e.preventDefault();
@@ -466,9 +472,6 @@
         else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); this.acceptCompletion(c.index); return; }
         if (e.key === 'Escape') { e.preventDefault(); this.closeCompletions(); return; }
       }
-      // Esc then Tab moves on to the next button, so keyboard users can leave the editor.
-      const leaving = this.escPressed;
-      this.escPressed = e.key === 'Escape';
       if ((e.ctrlKey || e.metaKey) && e.key === '/') {
         // Comment out (or back in) every line the selection touches.
         e.preventDefault();

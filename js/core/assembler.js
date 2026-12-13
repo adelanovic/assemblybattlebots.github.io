@@ -83,8 +83,11 @@
   function codeOnNameLine(line, rest = '') {
     // The rest of the program is the evidence: real names like "Destroyer: Mk 2", "Call Me" or
     // "Speed 5" look like code too, but only code is jumped to, or jumps to a label that exists.
-    const jumpsTo = (id) => new RegExp(`^\\s*(?:[A-Za-z_]\\w*\\s*:\\s*)*(?:JMP|CALL|J[A-Z]{1,2})\\s+${id}\\s*(?:[;#]|$)`, 'im').test(rest);
-    const defines = (id) => new RegExp(`^\\s*(?:[A-Za-z_]\\w*\\s*:\\s*)*${id}\\s*:`, 'im').test(rest);
+    // Whitespace within one line only (S = [^\S\n]): with \s, every line start rescanned all the blank
+    // lines after it, so a program padded with thousands of blank lines took seconds to check.
+    const S = '[^\\S\\n]';
+    const jumpsTo = (id) => new RegExp(`^${S}*(?:[A-Za-z_]\\w*${S}*:${S}*)*(?:JMP|CALL|J[A-Z]{1,2})${S}+${id}${S}*(?:[;#]|$)`, 'im').test(rest);
+    const defines = (id) => new RegExp(`^${S}*(?:[A-Za-z_]\\w*${S}*:${S}*)*${id}${S}*:`, 'im').test(rest);
     const label = /^([A-Za-z_]\w*)\s*:\s*(.*)$/.exec(line);
     if (label) {
       const after = label[2].trim();

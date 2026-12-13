@@ -54,9 +54,9 @@ const localStorage = {
   setItem: (k, v) => store.set(k, String(v)),
   removeItem: (k) => store.delete(k),
 };
-/** Reads synchronously, so loadFiles finishes before the test continues. */
+/** Reads synchronously (or fails, for files marked fail), so loadFiles finishes before the test continues. */
 class FakeFileReader {
-  readAsText(f) { this.result = f.text; this.onload(); }
+  readAsText(f) { this.result = f.text; if (f.fail) this.onerror(); else this.onload(); }
 }
 
 const uiBB = { ...BB };
@@ -462,6 +462,200 @@ test('the splitter reports its range to assistive technology', () => {
   const src = fs.readFileSync(path.join(__dirname, '../js/ui/app.js'), 'utf8');
   for (const attr of ['aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext']) assert.ok(src.includes(`'${attr}'`), attr);
   assert.match(src, /Home: MIN, End: innerWidth - ARENA_MIN/);
+});
+
+// ------------------------------------------------------------ review fixes: focus, file loading, Esc, health
+
+test('Esc that closes the suggestion list still lets the next Tab leave the editor', () => {
+  const ed = fakeEditor();
+  openList(ed);
+  const esc = key('Escape');
+  ed.onKey(esc);
+  assert.strictEqual(ed.completion, null, 'the list closes');
+  assert.strictEqual(esc.prevented, true);
+  const tab = key('Tab');
+  ed.onKey(tab);
+  assert.strictEqual(tab.prevented, false, 'Tab is left to the browser, which moves focus on');
+  assert.strictEqual(ed.input.value, 'Bot\nMOV R0, 1\nWAIT', 'no spaces typed');
+
+  // Shift+Tab after Esc: the Shift keydown on its own must not cancel the Esc.
+  ed.onKey(key('Escape'));
+  ed.onKey(key('Shift', { shiftKey: true }));
+  const back = key('Tab', { shiftKey: true });
+  ed.onKey(back);
+  assert.strictEqual(back.prevented, false, 'Shift+Tab leaves backwards');
+
+  // Any other key in between: Tab indents again, as before.
+  ed.onKey(key('Escape'));
+  ed.onKey(key('ArrowLeft'));
+  let typed = null;
+  ed.insertText = (t) => { typed = t; };
+  const indent = key('Tab');
+  ed.onKey(indent);
+  assert.strictEqual(indent.prevented, true);
+  assert.strictEqual(typed, '    ', 'Tab types an indent');
+});
+
+/** fakeApp with the real loading messages; select only records which robot was shown. */
+function loadingApp() {
+  reset();
+  const app = fakeApp();
+  app.selects = [];
+  app.select = (id) => { app.selects.push(id); app.selectedId = id; };
+  app.flash = (msg, ms) => { app.message = msg; app.flashMs = ms; };
+  return app;
+}
+const file = (name, extra = {}) => ({ name, size: 20, type: 'text/plain', text: 'Bot\nWAIT', ...extra });
+const HUGE = 200 * 1024;
+
+test('loading a mix of files names every file that was left out, in the final message', () => {
+  const app = loadingApp();
+  app.loadFiles([file('big.asm', { size: HUGE }), file('good.asm'), file('photo.png', { type: 'image/png' }), file('locked.asm', { fail: true })]);
+  assert.deepStrictEqual(app.entries.map((e) => e.filename), ['good.asm']);
+  assert.deepStrictEqual(app.selects, [app.entries[0].id], 'the loaded robot is shown');
+  assert.match(app.message, /^Loaded 1 file\./);
+  assert.match(app.message, /big\.asm is too big to be a robot program \(over 100 KB\)\./, 'not replaced by "Loaded 1 file"');
+  assert.match(app.message, /photo\.png is not a text file/);
+  assert.match(app.message, /Could not read locked\.asm\./);
+  assert.ok(app.flashMs > 3500, 'long enough to read the list');
+
+  const fine = loadingApp();
+  fine.loadFiles([file('a.asm'), file('b.asm')]);
+  assert.strictEqual(fine.message, 'Loaded 2 files.');
+});
+
+test('loading only files that are all skipped or all unreadable says nothing was loaded', () => {
+  const skipped = loadingApp();
+  skipped.loadFiles([file('big.asm', { size: HUGE }), file('huge.txt', { size: HUGE }), file('song.mp3', { type: 'audio/mpeg' })]);
+  assert.strictEqual(skipped.entries.length, 0);
+  assert.deepStrictEqual(skipped.selects, [], 'the editor keeps what it showed');
+  assert.strictEqual(skipped.message, 'No files were loaded. big.asm, huge.txt are too big to be a robot program (over 100 KB). song.mp3 is not a text file. Robot programs are .asm or .txt files.');
+
+  const failed = loadingApp();
+  failed.loadFiles([file('a.asm', { fail: true }), file('b.asm', { fail: true })]);
+  assert.strictEqual(failed.entries.length, 0);
+  assert.strictEqual(failed.message, 'No files were loaded. Could not read a.asm, b.asm.');
+
+  const none = loadingApp();
+  none.loadFiles([]);
+  assert.strictEqual(none.message, undefined, 'an empty drop says nothing');
+});
+
+test('roster health bars use each robot\'s own full health, like the arena', () => {
+  const C = BB.CONFIG;
+  assert.strictEqual(App.healthPercent(null), 0);
+  assert.strictEqual(App.healthPercent({ health: C.MAX_HEALTH / 2 }), 50, 'no maxHealth: the normal full health');
+  assert.strictEqual(App.healthPercent({ health: 150, maxHealth: 300 }), 50, 'a tougher mission robot');
+  assert.strictEqual(App.healthPercent({ health: 300, maxHealth: 300 }), 100, 'not 300% wide');
+  assert.strictEqual(App.healthPercent({ health: -5, maxHealth: 300 }), 0);
+
+  // Through the card update itself.
+  reset();
+  const app = fakeApp();
+  const e = app.addEntry('a.asm', 'Ay\nWAIT', { select: false });
+  const parts = { '.hp-fill': fakeEl(), '.card-status': fakeEl(), '.swatch': fakeEl() };
+  const card = fakeEl({ dataset: { id: String(e.id) }, querySelector: (sel) => parts[sel] });
+  app.robotFor = () => ({ alive: true, health: 150, maxHealth: 300, color: '#f00', vm: {}, stats: { shots: 0, hits: 0 } });
+  const all = doc.querySelectorAll;
+  doc.querySelectorAll = (sel) => (sel === '#roster .card' ? [card] : []);
+  try { App.prototype.updateRosterLive.call(app); } finally { doc.querySelectorAll = all; }
+  assert.strictEqual(parts['.hp-fill'].style.width, '50%');
+});
+
+/** fakeApp in mission 1, with the real mission bar. */
+function missionApp() {
+  reset();
+  const app = fakeApp();
+  app.renderMissionBar = App.prototype.renderMissionBar;
+  // Like the real select: picking a roster robot leaves the mission.
+  app.select = (id) => { if (app.mission && id !== BB.MISSION_ENTRY_ID) app.exitMission(); app.selectedId = id; };
+  app.editor.focus = () => { doc.activeElement = 'editor'; };
+  return app;
+}
+
+test('starting a mission by keyboard puts focus on its heading; a mouse start leaves focus alone', () => {
+  const app = missionApp();
+  const startButton = fakeEl();
+  doc.activeElement = startButton;
+  app.startMission(BB.MISSIONS[0].id, { focus: true });
+  assert.strictEqual(doc.activeElement, doc.querySelector('#mb-head'), 'not the page body');
+  assert.match(doc.querySelector('#mission-bar').innerHTML, /<h2 class="mb-head" id="mb-head" tabindex="-1">/);
+
+  const mouse = missionApp();
+  doc.activeElement = startButton;
+  mouse.startMission(BB.MISSIONS[0].id);
+  assert.strictEqual(doc.activeElement, startButton, 'mouse: focus not moved, so Space still means Start');
+});
+
+test('mission bar buttons by keyboard: next, start over and exit land focus somewhere sensible', () => {
+  const app = missionApp();
+  app.startMission(BB.MISSIONS[0].id);
+  doc.activeElement = null;
+  app.missionBarAction('next', { keyboard: true });
+  assert.strictEqual(app.mission, BB.MISSIONS[1]);
+  assert.strictEqual(doc.activeElement, doc.querySelector('#mb-head'));
+
+  doc.activeElement = null;
+  app.missionBarAction('restart', { keyboard: true });
+  assert.strictEqual(doc.activeElement, doc.querySelector('#mb-head'));
+  doc.activeElement = null;
+  app.missionBarAction('restart', { keyboard: false });
+  assert.strictEqual(doc.activeElement, null, 'a mouse click does not move focus');
+
+  app.addEntry('a.asm', 'Ay\nWAIT', { select: false });
+  app.missionBarAction('exit', { keyboard: true });
+  assert.strictEqual(app.mission, null);
+  assert.strictEqual(doc.activeElement, 'editor', 'back to the robot\'s code');
+
+  const empty = missionApp();
+  empty.startMission(BB.MISSIONS[0].id);
+  empty.missionBarAction('exit', { keyboard: true });
+  assert.strictEqual(doc.activeElement, doc.querySelector('#btn-new'), 'no robots: "+ New robot"');
+});
+
+test('showing the answer by keyboard focuses the answer, not the page', () => {
+  const app = missionApp();
+  const def = BB.MISSIONS[0];
+  app.missionState.fails[def.id] = 4;
+  app.startMission(def.id);
+  assert.match(doc.querySelector('#mission-bar').innerHTML, /data-mb="answer"/);
+  doc.activeElement = fakeEl({ dataset: { mb: 'answer' } });
+  app.missionBarAction('answer', { keyboard: true });
+  assert.match(doc.querySelector('#mission-bar').innerHTML, /<pre class="mb-answer" id="mb-answer" tabindex="-1">/);
+  assert.strictEqual(doc.activeElement, doc.querySelector('#mb-answer'));
+});
+
+test('redrawing the mission bar keeps focus on its buttons, and leaves focus elsewhere alone', () => {
+  const app = missionApp();
+  app.startMission(BB.MISSIONS[0].id);
+  const bar = doc.querySelector('#mission-bar');
+  const twin = fakeEl();
+  const old = fakeEl({ dataset: { mb: 'restart' } });
+  bar.contains = (el) => el === old;
+  bar.querySelector = (sel) => (sel === '[data-mb="restart"]' ? twin : null);
+  doc.activeElement = old;
+  app.renderMissionBar(); // e.g. an attempt just finished
+  assert.strictEqual(doc.activeElement, twin, 'the redrawn Start over button');
+
+  doc.activeElement = old;
+  bar.querySelector = () => null; // its button is gone (the hint box closed, say)
+  app.renderMissionBar();
+  assert.strictEqual(doc.activeElement, doc.querySelector('#mb-head'));
+
+  const typing = fakeEl();
+  doc.activeElement = typing;
+  app.renderMissionBar();
+  assert.strictEqual(doc.activeElement, typing, 'focus in the editor is not stolen');
+});
+
+test('resetting mission progress by keyboard keeps focus on the Reset button or the mission', () => {
+  const app = missionApp();
+  app.resetMissionProgress({ focus: true });
+  assert.strictEqual(doc.activeElement, doc.querySelector('#missions [data-reset-progress]'));
+  app.startMission(BB.MISSIONS[0].id);
+  doc.activeElement = null;
+  app.resetMissionProgress({ focus: true });
+  assert.strictEqual(doc.activeElement, doc.querySelector('#mb-head'));
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -10,7 +10,9 @@
  *
  * Optional hooks on a mission: setup(world, rng) places things that change
  * from attempt to attempt (rng comes from buildMission's seed), and
- * tick(world) runs at the end of every step, before the check.
+ * tick(world) runs at the end of every step, before the check. A mission with
+ * `watchFront: true` follows FRONT through the player's CPU (FrontTracker), so
+ * its check can ask decidesWithFront(vm).
  *
  * Each mission's `solution` is never shown in the app; the tests use it to
  * prove the mission can be passed, and that the starter code alone cannot.
@@ -60,26 +62,86 @@ sweep:
   const around = (x, y, deg, dist) => ({ x: x + Math.cos(deg * BB.geo.DEG) * dist, y: y + Math.sin(deg * BB.geo.DEG) * dist });
 
   /**
-   * True when the robot has really decided something with FRONT: it read FRONT
-   * into a register, compared that register, and reached a conditional jump
-   * right after the compare. Only instructions that ran count, so a FRONT check
-   * written somewhere the program never goes doesn't.
+   * Follows the FRONT sensor's value through a running program, so a mission can
+   * tell whether the robot really decided something with FRONT. Install it with
+   * watchFront(vm); the VM calls before() just ahead of every instruction it runs.
+   *
+   * Every register, memory cell and stack entry is marked "from FRONT" or not, as
+   * the program really runs: GET ..., FRONT marks its destination, a copy (MOV,
+   * PUSH/POP) or arithmetic that uses a marked value marks its result, and anything
+   * else written there clears the mark. A CMP that reads a marked value, followed
+   * by any conditional jump (taken or not), is a FRONT decision: `decided` turns on
+   * and stays on until the CPU resets.
    */
-  function decidesWithFront(vm) {
-    const prog = vm.program, ran = (i) => vm.counts[i] > 0, FRONT = BB.ISA.SENSOR_MAP.FRONT.id;
-    const regs = new Set();
-    prog.forEach((ins, i) => { if (ran(i) && ins.op === 'GET' && ins.args[1].v === FRONT) regs.add(ins.args[0].r); });
-    return prog.some((ins, i) => {
-      if (!ran(i) || ins.op !== 'CMP' || !ins.args.some((a) => a.k === 'reg' && regs.has(a.r))) return false;
-      // The compare's answer is used by the next jump, before anything that leaves this stretch of code.
-      for (let j = i + 1; j < prog.length; j++) {
-        const op = prog[j].op;
-        if (/^J(?!MP)/.test(op)) return ran(j);
-        if (['CMP', 'JMP', 'CALL', 'RET', 'HALT'].includes(op)) return false;
+  class FrontTracker {
+    constructor() {
+      this.FRONT = BB.ISA.SENSOR_MAP.FRONT.id;
+      this.reset();
+    }
+
+    reset() {
+      this.regs = new Uint8Array(BB.CONFIG.NUM_REGS);
+      this.mem = new Uint8Array(BB.CONFIG.MEMORY_SIZE);
+      this.stack = [];      // parallel to vm.stack
+      this.cmpFront = false; // the last CMP read a FRONT value
+      this.decided = false;
+    }
+
+    /** Index of memory operand `a`, or -1 when it is out of range (the VM faults then). */
+    addr(vm, a) {
+      const i = (a.r >= 0 ? vm.regs[a.r] : 0) + a.off;
+      return i >= 0 && i < this.mem.length ? i : -1;
+    }
+
+    get(vm, a) {
+      if (a.k === 'reg') return this.regs[a.r] === 1;
+      if (a.k === 'imm') return false;
+      const i = this.addr(vm, a);
+      return i >= 0 && this.mem[i] === 1;
+    }
+
+    set(vm, a, front) {
+      if (a.k === 'reg') this.regs[a.r] = front ? 1 : 0;
+      else { const i = this.addr(vm, a); if (i >= 0) this.mem[i] = front ? 1 : 0; }
+    }
+
+    /** Called before `ins` runs, while registers still hold the values it reads. */
+    before(vm, ins) {
+      const a = ins.args;
+      const same = () => a[0].k === a[1].k && a[0].r === a[1].r && (a[0].k === 'reg' || a[0].off === a[1].off);
+      switch (ins.op) {
+        case 'GET': this.set(vm, a[0], a[1].v === this.FRONT); break;
+        case 'MOV': case 'SIN': case 'COS': case 'SQRT': this.set(vm, a[0], this.get(vm, a[1])); break;
+        // SUB R0, R0 and XOR R0, R0 make 0 whatever R0 held.
+        case 'SUB': case 'XOR': this.set(vm, a[0], !same() && (this.get(vm, a[0]) || this.get(vm, a[1]))); break;
+        case 'ADD': case 'MUL': case 'DIV': case 'MOD': case 'MIN': case 'MAX': case 'AND': case 'OR':
+          this.set(vm, a[0], this.get(vm, a[0]) || this.get(vm, a[1])); break;
+        case 'ATAN2': this.set(vm, a[0], this.get(vm, a[1]) || this.get(vm, a[2])); break;
+        case 'RAND': this.set(vm, a[0], false); break;
+        // INC, DEC, NEG, ABS and NORM change a value but keep where it came from.
+        case 'PUSH': this.stack.push(this.get(vm, a[0])); break;
+        case 'CALL': this.stack.push(false); break;
+        case 'POP': { const front = this.stack.pop() === true; this.set(vm, a[0], front); break; }
+        case 'RET': this.stack.pop(); break;
+        case 'CMP': this.cmpFront = this.get(vm, a[0]) || this.get(vm, a[1]); break;
+        case 'JE': case 'JNE': case 'JL': case 'JLE': case 'JG': case 'JGE':
+          if (this.cmpFront) this.decided = true;
+          break;
       }
-      return false;
-    });
+    }
   }
+
+  /** Start following FRONT through `vm` (see FrontTracker). */
+  function watchFront(vm) {
+    if (!(vm.observer instanceof FrontTracker)) vm.observer = new FrontTracker();
+    return vm.observer;
+  }
+
+  /**
+   * True when the robot has really decided something with FRONT: a conditional
+   * jump ran right after comparing a value that came from FRONT (see FrontTracker).
+   */
+  const decidesWithFront = (vm) => vm.observer instanceof FrontTracker && vm.observer.decided;
 
   const LEAD_SOLUTION = 10; // degrees; see the lead mission
   const UNIT3 = makeUnit3();
@@ -559,6 +621,8 @@ dodge_done:
     if (m.result) return;
     const me = world.robots[0];
     if (m.def.tick) m.def.tick(world);
+    // A CPU swapped in mid-mission (not how the app applies code) is followed from now on.
+    if (m.def.watchFront) watchFront(me.vm);
     // A crash ends the attempt at once: otherwise it would only show up later as "Time's up".
     let res = !me.alive ? { ok: false, text: 'Your robot was destroyed.' }
       : me.vm.fault ? { ok: false, text: `Your program crashed on line ${me.vm.faultLine}. The CPU inspector explains why.` }
@@ -601,6 +665,7 @@ dodge_done:
     // `state` is scratch space for a mission's check (laps driven, ticks parked...);
     // `labels` are { x, y, text } notes the renderer draws on the arena.
     world.mission = { def, zone: def.zone || null, labels: [], result: null, state: {}, update: updateMission };
+    if (def.watchFront) watchFront(world.robots[0].vm);
     if (def.setup) def.setup(world, BB.geo.makeRng((seed ^ 0x5EED1E55) >>> 0));
     return world;
   }
@@ -732,6 +797,7 @@ dodge_done:
         start: { x: 90, y: 300, heading: 0 },
         obstacles: [BLOCKS[0]],
         maxTicks: 600,
+        watchFront: true, // see decidesWithFront
         check: (w, me) => {
           const s = w.mission.state;
           if (s.x !== undefined) s.dist += Math.hypot(me.x - s.x, me.y - s.y); else { s.dist = 0; s.bumps = 0; s.hp = me.health; s.areas = new Set(); }
@@ -983,6 +1049,7 @@ look:
         obstacles: [BLOCKS[0], BLOCKS[1], BLOCKS[2]],
         dummies: [{ source: RIVAL, x: 680, y: 300, heading: 180, health: 60 }],
         maxTicks: 3000,
+        watchFront: true,
         // "move" is Mission 11's lesson: a robot that only drives (SPEED 3, no FRONT check) can
         // beat Rival by luck, so winning also needs a FRONT decision that really ran, as in Explore.
         check: (w, me) => (w.robots[1].alive ? null

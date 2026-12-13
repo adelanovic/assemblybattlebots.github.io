@@ -385,7 +385,7 @@
     drawRobot(ctx, r, selected, now) {
       const R = C.ROBOT_RADIUS;
       const f = this.fx(r.id);
-      const hp = r.health / C.MAX_HEALTH;
+      const hp = r.health / (r.maxHealth || C.MAX_HEALTH);
       const dim = (r.vm.halted && !r.vm.fault) || r.stealth; // stealth: hidden from SCAN
 
       if (selected) {
@@ -771,7 +771,7 @@
 
     drawLabel(ctx, r, now) {
       const R = C.ROBOT_RADIUS;
-      const hp = Math.max(0, r.health / C.MAX_HEALTH);
+      const hp = Math.max(0, r.health / (r.maxHealth || C.MAX_HEALTH));
       // Label above the robot, or below it when hugging the top wall.
       const above = r.y - R - 15 >= 18;
       const w = 40, bx = r.x - w / 2, by = above ? r.y - R - 15 : r.y + R + 8;
@@ -1027,7 +1027,7 @@
     emitAmbientSmoke(world) {
       for (const r of world.robots) {
         const k = this.calm ? 0.4 : 1; // calm: thinner smoke from damaged robots and wrecks
-        if (r.alive && r.health / C.MAX_HEALTH < 0.25 && Math.random() < 0.35 * k) this.smoke(r.x, r.y);
+        if (r.alive && r.health / (r.maxHealth || C.MAX_HEALTH) < 0.25 && Math.random() < 0.35 * k) this.smoke(r.x, r.y);
         else if (!r.alive && Math.random() < 0.08 * k) this.smoke(r.x, r.y, 0.25);
       }
     }
@@ -1502,12 +1502,12 @@
       const { ok, text } = world.mission.result;
       const W = C.ARENA_W, H = C.ARENA_H, color = ok ? '#66d17a' : '#ffc94d';
       const pw = 460, maxW = pw - 48, message = ok ? `✓ ${text}` : text;
-      // The largest size that fits on two lines, else on three, else the smallest.
-      const layouts = [24, 20, 17].map((s) => {
+      // Prefer short lines at a large size; longer feedback expands the card without truncation.
+      const layouts = [24, 20, 17, 15].map((s) => {
         ctx.font = `700 ${s}px system-ui, sans-serif`;
-        return { size: s, lines: wrapText(ctx, message, maxW, 4) };
+        return { size: s, lines: wrapText(ctx, message, maxW) };
       });
-      const { size, lines } = layouts.find((l) => l.lines.length <= 2) || layouts.find((l) => l.lines.length <= 3) || layouts[2];
+      const { size, lines } = layouts.find((l) => l.lines.length <= 2) || layouts.find((l) => l.lines.length <= 3) || layouts.slice(2).find((l) => 120 + l.size + (l.lines.length - 1) * Math.round(l.size * 1.3) <= H - 48) || layouts[3];
       const lh = Math.round(size * 1.3);
       const ph = Math.max(160, 120 + size + (lines.length - 1) * lh);
       const px = (W - pw) / 2, py = (H - ph) / 2 + (1 - ease) * 16;
@@ -1541,10 +1541,10 @@
 
     /** Health bar and a 2×2 grid of shots, hits, accuracy and damage dealt. */
     drawWinnerStats(ctx, r, x, y) {
-      const hp = Math.max(0, r.health / C.MAX_HEALTH);
+      const hp = Math.max(0, r.health / (r.maxHealth || C.MAX_HEALTH));
       ctx.fillStyle = '#7d8696';
       ctx.font = '11px system-ui, sans-serif';
-      ctx.fillText(`Health ${Math.ceil(r.health)} / ${C.MAX_HEALTH}`, x, y);
+      ctx.fillText(`Health ${Math.ceil(r.health)} / ${r.maxHealth || C.MAX_HEALTH}`, x, y);
       ctx.fillStyle = 'rgba(255,255,255,0.08)';
       roundRect(ctx, x, y + 6, 190, 6, 3); ctx.fill();
       ctx.fillStyle = hp > 0.5 ? '#66d17a' : hp > 0.25 ? '#ffc94d' : '#ff5a5a';
