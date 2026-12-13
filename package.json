@@ -4,7 +4,7 @@
   "description": "Program robots in assembly and watch them fight in a 2D arena.",
   "private": true,
   "scripts": {
-    "test": "node tests/run-tests.js",
+    "test": "node tests/run-tests.js && node tests/mission-review-tests.js && node tests/ui-review-tests.js",
     "build": "node tools/build.js",
     "match": "node tools/headless.js examples/sentinel.asm examples/hunter.asm examples/dodger.asm examples/orbiter.asm examples/stacker.asm",
     "tournament": "node tools/headless.js --rounds 50 examples/sentinel.asm examples/hunter.asm examples/dodger.asm examples/orbiter.asm examples/stacker.asm",

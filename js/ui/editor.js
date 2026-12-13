@@ -50,12 +50,12 @@
       this.root = root;
       root.classList.add('code-editor');
       root.innerHTML = `
-        <div class="ce-gutter" title="Click a line number to set or clear a breakpoint"><div class="ce-gutter-lines"></div></div>
+        <div class="ce-gutter" title="Click a line number (or press F9 on a line) to set or clear a breakpoint"><div class="ce-gutter-lines"></div></div>
         <div class="ce-body">
           <div class="ce-marks"></div>
           <pre class="ce-hl" aria-hidden="true"></pre>
           <div class="ce-marks ce-cover"></div>
-          <textarea class="ce-input" aria-label="Robot code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+          <textarea class="ce-input" aria-label="Robot code" aria-description="F9 sets or clears a breakpoint on the current line." aria-autocomplete="list" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
         </div>`;
       this.gutter = root.querySelector('.ce-gutter');
       this.gutterLines = root.querySelector('.ce-gutter-lines');
@@ -102,13 +102,20 @@
       this.input.addEventListener('input', () => {
         this.render();
         this.listeners.forEach((f) => f(this.value));
-        if (!this.quietInput) this.updateCompletions();
+        // Our own whole-line edits (Undo changes, Ctrl+/, a suggestion) never leave an old list open.
+        if (this.quietInput) this.closeCompletions();
+        else this.updateCompletions();
       });
       // Autocomplete popup: suggestions for the word being typed (see assist.js).
+      // The textarea keeps the focus; screen readers follow the highlighted
+      // suggestion through aria-activedescendant.
       this.complete = document.createElement('div');
       this.complete.className = 'ce-complete';
       this.complete.hidden = true;
+      this.complete.id = `ce-complete-${++CodeEditor.count}`;
       this.complete.setAttribute('role', 'listbox');
+      this.complete.setAttribute('aria-label', 'Code suggestions');
+      this.input.setAttribute('aria-controls', this.complete.id);
       document.body.appendChild(this.complete);
       this.completion = null; // { start, prefix, items, index } while open
       this.complete.addEventListener('mousedown', (ev) => {
@@ -129,11 +136,20 @@
     }
 
     get value() { return this.input.value; }
+    /** Show different code (another robot, a mission). Pop-ups about the old code close. */
     set value(v) {
+      this.closeCompletions();
+      this.hideTip();
       this.input.value = v;
       this.input.scrollTop = 0;
       this.render();
     }
+
+    /** True while the code box has the keyboard focus (someone may be typing). */
+    hasFocus() { return typeof document !== 'undefined' && document.activeElement === this.input; }
+
+    /** The 1-based line the caret is on. */
+    caretLine() { return this.input.value.slice(0, this.input.selectionStart).split('\n').length; }
 
     /** Replace all the code as one typed edit, so Ctrl+Z can bring the old code back (setting value can't). */
     replaceAll(v) {
@@ -149,7 +165,7 @@
 
     onChange(fn) { this.listeners.push(fn); }
 
-    /** `fn(line)` runs when a line number is clicked. */
+    /** `fn(line)` runs when a line number is clicked, or F9 is pressed on a line. */
     onGutterClick(fn) { this.gutterListeners.push(fn); }
 
     /** `fn(word)` returns tooltip HTML for a hovered word, or null for none. */
@@ -395,15 +411,17 @@
     }
 
     renderCompletions() {
-      const c = this.completion;
+      const c = this.completion, id = this.complete.id;
       this.complete.innerHTML = c.items.map((it, i) =>
-        `<div class="cc-item${i === c.index ? ' active' : ''}" data-i="${i}" role="option"><b>${esc(it.text)}</b><span>${esc(it.detail)}</span></div>`).join('') +
-        '<div class="cc-help">↑ ↓ choose · Enter or Tab to use · Esc to close</div>';
+        `<div class="cc-item${i === c.index ? ' active' : ''}" id="${id}-${i}" data-i="${i}" role="option" aria-selected="${i === c.index}"><b>${esc(it.text)}</b><span>${esc(it.detail)}</span></div>`).join('') +
+        '<div class="cc-help" aria-hidden="true">↑ ↓ choose · Enter or Tab to use · Esc to close</div>';
+      this.input.setAttribute('aria-activedescendant', `${id}-${c.index}`);
     }
 
     closeCompletions() {
       this.completion = null;
       this.complete.hidden = true;
+      this.input.removeAttribute('aria-activedescendant');
     }
 
     /** Replace the typed prefix with suggestion `i`, as one undoable step. */
@@ -420,6 +438,19 @@
     onKey(e) {
       const ta = this.input;
       const c = this.completion;
+      if (e.key === 'F9' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        // The keyboard way to click a line number: set or clear a breakpoint on the caret's line.
+        e.preventDefault();
+        this.closeCompletions();
+        const line = this.caretLine();
+        this.gutterListeners.forEach((f) => f(line));
+        return;
+      }
+      if (c && (e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        // Ctrl+Enter is Apply (handled by the page): it must not pick a suggestion on the way.
+        this.closeCompletions();
+        return;
+      }
       if (c) {
         // While suggestions are open, these keys drive the list instead of the text.
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -500,5 +531,6 @@
     }
   }
 
+  CodeEditor.count = 0; // numbers each editor's suggestion list, for unique ids
   BB.CodeEditor = CodeEditor;
 })(globalThis.BB = globalThis.BB || {});

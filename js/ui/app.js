@@ -89,6 +89,29 @@
       a.every((ins, i) => ins.op === b[i].op && JSON.stringify(ins.args) === JSON.stringify(b[i].args));
   }
 
+  /** Only integer line numbers survive from a save (older saves, or damaged ones). */
+  const cleanLines = (lines) => (Array.isArray(lines) ? lines.filter(Number.isInteger) : []);
+
+  /** A file name made from a robot's name: "Wall Hugger!" -> "wall_hugger.asm". */
+  function fileNameFor(robotName) {
+    const base = String(robotName || '').replace(/[^\w-]+/g, '_').replace(/^[_-]+|[_-]+$/g, '').toLowerCase().slice(0, 60);
+    return `${base || 'robot'}.asm`;
+  }
+
+  /** True if a drag carries files (not text or a link being dragged into the editor). */
+  function dragHasFiles(dt) {
+    return !!dt && !!dt.types && Array.prototype.indexOf.call(dt.types, 'Files') >= 0;
+  }
+
+  /** Tab list keys: the tab index that ←/→/Home/End moves to from `i` of `n`, or -1 for other keys. */
+  function tabKeyTarget(key, i, n) {
+    if (key === 'ArrowRight') return (i + 1) % n;
+    if (key === 'ArrowLeft') return (i - 1 + n) % n;
+    if (key === 'Home') return 0;
+    if (key === 'End') return n - 1;
+    return -1;
+  }
+
   /** "?" opens the shortcuts list. Some keyboards report Shift+/ as "/" with Shift held. */
   const isHelpKey = (ev) => ev.key === '?' || (ev.key === '/' && ev.shiftKey && !ev.ctrlKey && !ev.metaKey);
 
@@ -118,6 +141,9 @@
 
   class App {
     static SPEEDS = SPEEDS; // for the tests
+    static fileNameFor = fileNameFor;
+    static dragHasFiles = dragHasFiles;
+    static tabKeyTarget = tabKeyTarget;
 
     /**
      * One robot from the saved roster, checked field by field, since a save can be
@@ -130,8 +156,17 @@
         source: e.source,
         draft: typeof e.draft === 'string' ? e.draft : undefined,
         team: TEAMS.includes(e.team) ? e.team : null,
-        breakpoints: Array.isArray(e.breakpoints) ? e.breakpoints.filter(Number.isInteger) : [],
+        breakpoints: cleanLines(e.breakpoints),
       };
+    }
+
+    /**
+     * Whether 💾 Save keeps a saved robot's file name (see makeEntry). Older saves don't
+     * say: a name other than the "+ New robot" default (or the repair default) came from a loaded file.
+     */
+    static savedKeepName(e) {
+      if (e && typeof e.keepName === 'boolean') return e.keepName;
+      return !!e && typeof e.filename === 'string' && !!e.filename && !/^(newbot|robot)\.asm$/i.test(e.filename);
     }
 
     constructor() {
@@ -178,20 +213,22 @@
     compile(source) { return BB.assemble(source); }
 
     /** A roster-shaped entry, not yet added anywhere. */
-    makeEntry(filename, source, { draft, breakpoints, id = this.nextId++ } = {}) {
+    makeEntry(filename, source, { draft, breakpoints, keepName = false, id = this.nextId++ } = {}) {
       // The editor's textarea reports LF line endings, so CRLF files would never
       // match it (no exec marker, false "Apply changes").
       const lf = (s) => String(s).replace(/\r\n?/g, '\n');
       source = lf(source);
       draft = draft == null ? undefined : lf(draft);
-      const entry = { id, filename, source, draft: draft ?? source, compiled: this.compile(source), team: null };
+      // keepName: the file name was chosen by the user (a loaded file), so 💾 Save keeps it.
+      // Otherwise Save names the file after the robot, so "+ New robot" doesn't save as newbot.asm.
+      const entry = { id, filename, source, draft: draft ?? source, compiled: this.compile(source), team: null, keepName: !!keepName };
       // Source lines to pause before; saved with the roster.
-      entry.breakpoints = new Set(Array.isArray(breakpoints) ? breakpoints.filter(Number.isInteger) : []);
+      entry.breakpoints = new Set(cleanLines(breakpoints));
       return entry;
     }
 
-    addEntry(filename, source, { select = true, draft, team, breakpoints } = {}) {
-      const entry = this.makeEntry(filename, source, { draft, breakpoints });
+    addEntry(filename, source, { select = true, draft, team, breakpoints, keepName } = {}) {
+      const entry = this.makeEntry(filename, source, { draft, breakpoints, keepName });
       this.entries.push(entry);
       entry.team = team !== undefined ? team : this.openSlot();
       if (select) this.select(entry.id);
@@ -227,12 +264,35 @@
     duplicateEntry(id) {
       const e = this.entry(id);
       if (!e) return;
-      const copy = this.addEntry(e.filename, e.source, { select: false, draft: e.draft });
+      const copy = this.addEntry(e.filename, e.source, { select: false, draft: e.draft, breakpoints: [...e.breakpoints], keepName: e.keepName });
       // keep the copy next to the original
       this.entries.splice(this.entries.indexOf(copy), 1);
       this.entries.splice(this.entries.indexOf(e) + 1, 0, copy);
+      this.rosterChanged();
+    }
+
+    /**
+     * After a change to the roster or the match settings: save, and start a new match with it.
+     * During a mission the roster sits out and the mission has its own arena and seed, so the
+     * attempt in progress carries on; the change applies once the mission is left.
+     */
+    rosterChanged() {
       this.persist();
-      this.resetMatch();
+      if (this.mission) this.renderRoster();
+      else this.resetMatch();
+    }
+
+    /** Seed, arena and mode don't apply to missions: grey them out while one is played. */
+    updateMatchSettings() {
+      const off = !!this.mission;
+      for (const sel of ['#seed', '#btn-dice', '#arena-type', '#mode-type']) {
+        const el = $(sel);
+        if (!el || el.disabled === off) continue;
+        el.disabled = off;
+        if (off) el.setAttribute('title', 'Missions pick their own arena. Exit the mission to change this.');
+        else if (sel === '#btn-dice') el.setAttribute('title', 'Random seed');
+        else el.removeAttribute('title');
+      }
     }
 
     // ------------------------------------------------------------ teams
@@ -252,8 +312,7 @@
       const e = this.entry(id);
       if (!e || e.team === team) return;
       e.team = team;
-      this.persist();
-      this.resetMatch();
+      this.rosterChanged();
     }
 
     /** Fill both teams from the roster in order, keeping valid picks when they already fit. */
@@ -282,8 +341,7 @@
       this.mode = MODES[mode] ? mode : 'ffa';
       $('#mode-type').value = this.mode;
       this.autoAssignTeams();
-      this.persist();
-      this.resetMatch();
+      this.rosterChanged();
     }
 
     removeEntry(id) {
@@ -292,8 +350,7 @@
       if (!confirm(`Remove "${e.compiled.name}" from the roster? Save it first if you want to keep the code.`)) return;
       this.entries = this.entries.filter((x) => x.id !== id);
       if (this.selectedId === id) this.select(this.entries.length ? this.entries[0].id : null);
-      this.persist();
-      this.resetMatch();
+      this.rosterChanged();
     }
 
     // ------------------------------------------------------------ match
@@ -426,7 +483,8 @@
       for (const r of this.world.robots) {
         const e = this.entry(r.entryId);
         // Breakpoints follow the draft as it is edited, so they only apply while it matches the running code.
-        r.vm.breakLines = e && e.breakpoints.size > 0 && e.runningSource === e.source && e.draft === e.source ? e.breakpoints : null;
+        // Full screen is the competition view: nobody sees the code there, so the match never stops for them.
+        r.vm.breakLines = !this.arenaFull && e && e.breakpoints.size > 0 && e.runningSource === e.source && e.draft === e.source ? e.breakpoints : null;
         if (r.entryId !== this.selectedId) r.vm.trace = null;
         else if (!r.vm.trace) r.vm.trace = [];
       }
@@ -438,7 +496,14 @@
       if (!r) return false;
       for (const x of this.world.robots) x.vm.breakHit = 0;
       this.running = false;
-      if (this.selectedId !== r.entryId) this.select(r.entryId);
+      if (this.selectedId !== r.entryId) {
+        // Someone typing in the editor keeps their code (and their caret): the match only pauses.
+        if (this.editor.hasFocus && this.editor.hasFocus()) {
+          this.flash(`Paused: ${r.name} reached a breakpoint at line ${r.vm.resumeLine}. Click its card to see its code.`, 6000);
+          return true;
+        }
+        this.select(r.entryId);
+      }
       this.flash(`Breakpoint: ${r.name} is about to run line ${r.vm.resumeLine}.`);
       return true;
     }
@@ -541,13 +606,13 @@
         ...res.warnings.map((x) => ({ ...x, cls: 'warning' })),
       ];
       box.innerHTML = items.length
-        ? items.map((x) => `<li class="${x.cls}" data-line="${x.line}"><b>Line ${x.line}</b> ${esc(x.message)}</li>`).join('')
+        ? items.map((x) => `<li class="${x.cls}" data-line="${x.line}" tabindex="0" title="Go to line ${x.line}"><b>Line ${x.line}</b> ${esc(x.message)}</li>`).join('')
         : `<li class="ok">✓ Assembles cleanly: ${res.program.length} instructions.</li>`;
       const dirty = e.draft !== e.source;
       $('#btn-apply').classList.toggle('dirty', dirty);
       $('#btn-apply').textContent = dirty ? 'Apply changes ●' : 'Apply';
       $('#editor-name').textContent = res.name;
-      $('#editor-file').textContent = e.filename;
+      $('#editor-file').textContent = this.saveName(e, res.name);
     }
 
     applyDraft() {
@@ -604,10 +669,16 @@
       this.renderRoster();
     }
 
+    /** The file 💾 Save downloads: a loaded file keeps its name, other robots are named after the robot. */
+    saveName(e, robotName) {
+      if (e.keepName && e.filename) return e.filename;
+      return fileNameFor(robotName != null ? robotName : this.compile(e.draft).name);
+    }
+
     saveFile() {
       const e = this.selected;
       if (!e) return;
-      const name = e.filename || `${this.compile(e.draft).name.replace(/[^\w-]+/g, '_').toLowerCase()}.asm`;
+      const name = this.saveName(e);
       const blob = new Blob([e.draft], { type: 'text/plain' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -632,7 +703,7 @@
       for (const f of list) {
         const reader = new FileReader();
         reader.onload = () => {
-          last = this.addEntry(f.name, String(reader.result), { select: false });
+          last = this.addEntry(f.name, String(reader.result), { select: false, keepName: true });
           done();
         };
         // If nothing loads, this message is the last word.
@@ -647,6 +718,23 @@
       this.resetMatch();
       const skipped = failed.length ? ` Could not read ${failed.join(', ')}.` : '';
       this.flash(`Loaded ${count} file${count > 1 ? 's' : ''}.${skipped}`);
+    }
+
+    /** Keys on a focused row of the error list or the last-tick list (rows with data-line). */
+    onLineListKey(ev) {
+      const li = ev.target && ev.target.closest ? ev.target.closest('li[data-line]') : null;
+      if (!li) return;
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        // Handled here, so Space doesn't also reach the page's Start/Pause shortcut.
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.editor.goToLine(Number(li.dataset.line));
+      } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        const rows = [...li.parentElement.querySelectorAll('li[data-line]')];
+        const next = rows[rows.indexOf(li) + (ev.key === 'ArrowDown' ? 1 : -1)];
+        if (next) next.focus();
+      }
     }
 
     // ------------------------------------------------------------ panels
@@ -672,6 +760,11 @@
       else if (w && w.tick === 0) status = w.robots.length ? 'Ready' : 'No robots';
       // Only on change: it's a live region, so screen readers announce each new text.
       if ($('#status').textContent !== status) $('#status').textContent = status;
+      // In full screen the toolbar is inert, so its live region goes quiet: the arena has its own.
+      // Only the match result is announced there, not every Running / Paused.
+      const fsStatus = this.arenaFull && w && w.over ? status : '';
+      if ($('#fs-status').textContent !== fsStatus) $('#fs-status').textContent = fsStatus;
+      this.updateMatchSettings();
       this.updateRosterLive();
       this.updateDebug();
       this.updateLog(force);
@@ -866,13 +959,13 @@
         const notes = this.simple ? BB.explain.traceNotes(vm.trace) : vm.trace.map((t) => t.note);
         const rows = vm.trace.map((t, i) => {
           const bad = vm.lastStop === 'fault' && i === vm.trace.length - 1;
-          return `<li data-line="${t.line}"${bad ? ' class="bad"' : ''}><span class="ln">${t.line}</span>` +
+          return `<li data-line="${t.line}" tabindex="0"${bad ? ' class="bad"' : ''}><span class="ln">${t.line}</span>` +
             `<code>${esc(t.asm)}</code><span class="note">${esc(notes[i])}</span></li>`;
         });
         // The same list as plain text, for the Copy button: one line per instruction.
         const text = vm.trace.map((t, i) => `line ${t.line}: ${t.asm}${notes[i] ? `  ->  ${notes[i]}` : ''}`);
         if (vm.lastStop === 'break') {
-          rows.push(`<li class="end bp" data-line="${vm.resumeLine}"><span class="ln">●</span><span>stopped before line ${vm.resumeLine} (breakpoint)</span></li>`);
+          rows.push(`<li class="end bp" data-line="${vm.resumeLine}" tabindex="0"><span class="ln">●</span><span>stopped before line ${vm.resumeLine} (breakpoint)</span></li>`);
           text.push(`stopped before line ${vm.resumeLine} (breakpoint)`);
         } else if (vm.lastStop === 'budget') {
           const out = this.simple ? `Out of coins: carries on at line ${vm.currentLine} next tick` : `out of cycles: continues at line ${vm.currentLine} next tick`;
@@ -985,6 +1078,7 @@
       for (const b of document.querySelectorAll('.tabs button')) {
         b.classList.toggle('active', b.dataset.tab === name);
         b.setAttribute('aria-selected', String(b.dataset.tab === name));
+        b.tabIndex = b.dataset.tab === name ? 0 : -1; // Tab enters the tab list once; arrows move inside it
       }
       for (const p of document.querySelectorAll('.tab-panel')) p.hidden = p.id !== `tab-${name}`;
     }
@@ -1140,9 +1234,19 @@
       // but doesn't overwrite it, so growing the window brings it back.
       let chosen = null;
       const fit = (w) => Math.round(Math.max(MIN, Math.min(innerWidth - ARENA_MIN, w)));
+      // For screen readers: the code panel's width in pixels, and how far it can go.
+      const describe = () => {
+        const now = right.offsetWidth;
+        if (!now) return; // stacked layout on a narrow screen: the splitter is hidden
+        splitter.setAttribute('aria-valuemin', String(MIN));
+        splitter.setAttribute('aria-valuemax', String(Math.max(MIN, innerWidth - ARENA_MIN)));
+        splitter.setAttribute('aria-valuenow', String(now));
+        splitter.setAttribute('aria-valuetext', `Code panel ${now} pixels wide`);
+      };
       const apply = () => {
         if (chosen) main.style.setProperty('--right-w', `${fit(chosen)}px`);
         else main.style.removeProperty('--right-w');
+        describe();
       };
       const setWidth = (w, save) => {
         chosen = w ? fit(w) : null;
@@ -1173,13 +1277,15 @@
       splitter.addEventListener('pointerup', stop);
       splitter.addEventListener('pointercancel', stop);
       splitter.addEventListener('keydown', (ev) => {
-        if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+        const to = { ArrowLeft: right.offsetWidth + STEP, ArrowRight: right.offsetWidth - STEP, Home: MIN, End: innerWidth - ARENA_MIN }[ev.key];
+        if (to === undefined) return;
         ev.preventDefault();
-        setWidth(right.offsetWidth + (ev.key === 'ArrowLeft' ? STEP : -STEP), true);
+        setWidth(to, true);
       });
       splitter.addEventListener('dblclick', () => setWidth(null, true));
       // A smaller window must still fit the arena and the panel.
       window.addEventListener('resize', apply);
+      describe();
     }
 
     // ------------------------------------------------------------ help
@@ -1261,10 +1367,10 @@
       if (!def) return;
       this.persist(); // keep the current mission's latest edits before switching
       const n = BB.MISSIONS.indexOf(def) + 1;
-      const { source, draft } = this.missionCodeFor(def);
+      const { source, draft, breakpoints } = this.missionCodeFor(def);
       if (this.mission !== def) { this.hintOpen = false; this.showAnswer = null; }
       this.mission = def;
-      this.missionEntry = this.makeEntry(`mission-${n}-${id}.asm`, source, { id: BB.MISSION_ENTRY_ID, draft });
+      this.missionEntry = this.makeEntry(`mission-${n}-${id}.asm`, source, { id: BB.MISSION_ENTRY_ID, draft, breakpoints, keepName: true });
       this.select(BB.MISSION_ENTRY_ID);
       this.resetMatch();
       this.renderMissionBar();
@@ -1278,15 +1384,17 @@
      */
     missionCodeFor(def) {
       const saved = this.missionState.code[def.id];
-      let source = def.starter, draft;
+      let source = def.starter, draft, breakpoints = [];
       if (typeof saved === 'string') {
         // Older saves kept only the editor text: run it if it assembles, else keep it as the draft.
         if (this.compile(saved).errors.length) draft = saved; else source = saved;
       } else if (saved && typeof saved === 'object') {
         if (typeof saved.source === 'string' && !this.compile(saved.source).errors.length) source = saved.source;
         if (typeof saved.draft === 'string') draft = saved.draft;
+        // Breakpoints are lines of the draft; older saves have none.
+        breakpoints = cleanLines(saved.breakpoints);
       }
-      return { source, draft: draft ?? source };
+      return { source, draft: draft ?? source, breakpoints };
     }
 
     exitMission() {
@@ -1301,6 +1409,7 @@
     restartMissionCode() {
       if (!this.mission || !confirm('Start this mission over? Your changes to its code will be lost.')) return;
       this.missionEntry.source = this.missionEntry.draft = this.mission.starter; // startMission saves, then reloads, this
+      this.missionEntry.breakpoints.clear(); // they were lines of the old code
       this.startMission(this.mission.id);
     }
 
@@ -1339,6 +1448,7 @@
       this.showAnswer = null;
       if (this.mission) {
         this.missionEntry.source = this.missionEntry.draft = this.mission.starter;
+        this.missionEntry.breakpoints.clear();
         this.startMission(this.mission.id); // saves the starter, then reloads it
       } else {
         this.persist();
@@ -1387,10 +1497,13 @@
           simple: this.simple,
           focus: this.renderer.focus,
           calm: this.calmChoice, // null: not chosen by hand, so it follows Simple view
-          entries: this.entries.map((e) => ({ filename: e.filename, source: e.source, draft: e.draft, team: e.team, breakpoints: [...e.breakpoints] })),
+          entries: this.entries.map((e) => ({ filename: e.filename, keepName: !!e.keepName, source: e.source, draft: e.draft, team: e.team, breakpoints: [...e.breakpoints] })),
         }));
         // Both versions: the last applied code (what the arena runs) and the editor text.
-        if (this.missionEntry) this.missionState.code[this.mission.id] = { source: this.missionEntry.source, draft: this.missionEntry.draft };
+        if (this.missionEntry) {
+          const me = this.missionEntry;
+          this.missionState.code[this.mission.id] = { source: me.source, draft: me.draft, breakpoints: [...me.breakpoints] };
+        }
         localStorage.setItem(MISSION_KEY, JSON.stringify(this.missionState));
       } catch (_) {
         // Private window, storage turned off or full: say so once, so nobody loses work by surprise.
@@ -1429,14 +1542,18 @@
       this.applyCalm();
       $('#simple-view').checked = this.simple;
       document.body.classList.toggle('simple', this.simple);
-      if (saved && Array.isArray(saved.entries) && saved.entries.length) {
+      // Match settings come back even when the roster was emptied: only the robots fall back to the examples.
+      if (saved && typeof saved === 'object') {
         if (saved.seed) $('#seed').value = saved.seed;
         if (BB.World.ARENAS[saved.arena]) $('#arena-type').value = saved.arena;
         if (MODES[saved.mode]) this.mode = saved.mode;
-        $('#mode-type').value = this.mode;
-        for (const entry of saved.entries.map(App.cleanSavedEntry)) {
+      }
+      $('#mode-type').value = this.mode;
+      if (saved && Array.isArray(saved.entries)) {
+        for (const raw of saved.entries) {
+          const entry = App.cleanSavedEntry(raw);
           if (!entry) continue; // damaged: nothing to restore
-          this.addEntry(entry.filename, entry.source, { select: false, draft: entry.draft, team: entry.team, breakpoints: entry.breakpoints });
+          this.addEntry(entry.filename, entry.source, { select: false, draft: entry.draft, team: entry.team, breakpoints: entry.breakpoints, keepName: App.savedKeepName(raw) });
         }
       }
       // First visit, an emptied roster, or a save too damaged to use: start with the examples.
@@ -1452,12 +1569,12 @@
       $('#btn-run').onclick = () => this.toggleRun();
       $('#btn-step').onclick = () => this.stepOnce();
       $('#btn-reset').onclick = () => this.resetMatch();
-      $('#btn-dice').onclick = $('#fs-dice').onclick = () => { $('#seed').value = 1 + Math.floor(Math.random() * 99999); this.persist(); this.resetMatch(); };
-      $('#seed').onchange = () => { this.persist(); this.resetMatch(); };
+      $('#btn-dice').onclick = $('#fs-dice').onclick = () => { $('#seed').value = 1 + Math.floor(Math.random() * 99999); this.rosterChanged(); };
+      $('#seed').onchange = () => this.rosterChanged();
       const arenaSel = $('#arena-type');
       arenaSel.innerHTML = Object.entries(BB.World.ARENAS)
         .map(([key, a]) => `<option value="${key}" title="${esc(a.desc)}">${esc(a.label)}</option>`).join('');
-      arenaSel.onchange = () => { this.persist(); this.resetMatch(); };
+      arenaSel.onchange = () => this.rosterChanged();
       const modeSel = $('#mode-type');
       modeSel.innerHTML = Object.entries(MODES).map(([key, m]) => `<option value="${key}">${esc(m.label)}</option>`).join('');
       modeSel.onchange = () => this.setMode(modeSel.value);
@@ -1630,8 +1747,21 @@
         const li = ev.target.closest('li[data-line]');
         if (li) this.editor.goToLine(Number(li.dataset.line));
       });
+      // The same by keyboard: the rows are focusable (tabindex), Enter or Space jumps to the line
+      // and the up and down arrows move between rows.
+      for (const list of [$('#errors'), $('#trace')]) list.addEventListener('keydown', (ev) => this.onLineListKey(ev));
 
-      for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => this.showTab(b.dataset.tab);
+      const tabs = [...document.querySelectorAll('.tabs button')];
+      for (const b of tabs) {
+        b.onclick = () => this.showTab(b.dataset.tab);
+        b.addEventListener('keydown', (ev) => {
+          const to = tabKeyTarget(ev.key, tabs.indexOf(b), tabs.length);
+          if (to < 0) return;
+          ev.preventDefault();
+          this.showTab(tabs[to].dataset.tab);
+          tabs[to].focus();
+        });
+      }
 
       document.addEventListener('keydown', (ev) => {
         // A focused button handles Space/Enter natively, so the shortcuts would fire twice.
@@ -1692,12 +1822,18 @@
       window.addEventListener('pagehide', () => { if (this.unsavedEdits) this.persist(); });
 
       // Drag & drop .asm files anywhere on the page.
-      document.addEventListener('dragover', (ev) => { ev.preventDefault(); document.body.classList.add('dropping'); });
+      // Only drags carrying files: dragging selected text inside the editor keeps working as normal.
+      document.addEventListener('dragover', (ev) => {
+        if (!dragHasFiles(ev.dataTransfer)) return;
+        ev.preventDefault();
+        document.body.classList.add('dropping');
+      });
       document.addEventListener('dragleave', (ev) => { if (!ev.relatedTarget) document.body.classList.remove('dropping'); });
       document.addEventListener('drop', (ev) => {
-        ev.preventDefault();
         document.body.classList.remove('dropping');
-        if (ev.dataTransfer && ev.dataTransfer.files.length) this.loadFiles(ev.dataTransfer.files);
+        if (!dragHasFiles(ev.dataTransfer)) return;
+        ev.preventDefault();
+        if (ev.dataTransfer.files.length) this.loadFiles(ev.dataTransfer.files);
       });
     }
   }

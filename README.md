@@ -274,6 +274,8 @@ Robot files you don't want published, such as competition entries, can stay in t
 
 ## Architecture
 
+Agent workflow guidance starts in [AGENTS.md](AGENTS.md), which links to the issue tracker, triage labels and domain-documentation conventions in `docs/agents/`.
+
 See [docs/REVIEW_AND_BALANCE.md](docs/REVIEW_AND_BALANCE.md) for the second review, adjustable-parameter interactions, and seeded balance measurements. The reusable `tools/balance.js` experiment changes rules only in its own process.
 
 ```

@@ -59,6 +59,28 @@ sweep:
   /** The point `dist` units from (x, y) at arena angle `deg`, as { x, y }. */
   const around = (x, y, deg, dist) => ({ x: x + Math.cos(deg * BB.geo.DEG) * dist, y: y + Math.sin(deg * BB.geo.DEG) * dist });
 
+  /**
+   * True when the robot has really decided something with FRONT: it read FRONT
+   * into a register, compared that register, and reached a conditional jump
+   * right after the compare. Only instructions that ran count, so a FRONT check
+   * written somewhere the program never goes doesn't.
+   */
+  function decidesWithFront(vm) {
+    const prog = vm.program, ran = (i) => vm.counts[i] > 0, FRONT = BB.ISA.SENSOR_MAP.FRONT.id;
+    const regs = new Set();
+    prog.forEach((ins, i) => { if (ran(i) && ins.op === 'GET' && ins.args[1].v === FRONT) regs.add(ins.args[0].r); });
+    return prog.some((ins, i) => {
+      if (!ran(i) || ins.op !== 'CMP' || !ins.args.some((a) => a.k === 'reg' && regs.has(a.r))) return false;
+      // The compare's answer is used by the next jump, before anything that leaves this stretch of code.
+      for (let j = i + 1; j < prog.length; j++) {
+        const op = prog[j].op;
+        if (/^J(?!MP)/.test(op)) return ran(j);
+        if (['CMP', 'JMP', 'CALL', 'RET', 'HALT'].includes(op)) return false;
+      }
+      return false;
+    });
+  }
+
   const LEAD_SOLUTION = 10; // degrees; see the lead mission
   const UNIT3 = makeUnit3();
 
@@ -66,6 +88,10 @@ sweep:
   // 13 lets every Mission 5 answer with SPEED 3 to 5 win.
   const BOSS_REST = 13;
   const BOSS_HEALTH = 100;
+  // Ticks the boss mission lets a robot stand still once it has started moving.
+  // Driving straight into a wall and sitting there (SPEED with no TURN) is not
+  // dodging, but would otherwise win; real dodgers stand still for under 40.
+  const BOSS_STILL = 90;
 
   const MISSIONS = [
     {
@@ -328,8 +354,11 @@ not_ready:
         s.turned += Math.abs(BB.geo.angleDiff(me.heading, s.last));
         s.last = me.heading;
         if (Math.abs(me.speed) > 0.5) s.moved = true;
-        if (!s.moved || Math.abs(me.speed) > 0.01) return null;
         const laps = s.turned / 360;
+        // Speed 0 while SPEED is not 0 means a wall stopped the robot, not the program.
+        s.stuck = s.moved && me.targetSpeed !== 0 && Math.abs(me.speed) < 0.01 ? (s.stuck || 0) + 1 : 0;
+        if (s.stuck >= 10) return { ok: false, text: `Your robot drove into a wall after ${laps.toFixed(1)} laps and got stuck. Keep TURN 6 in the loop so it drives in a circle, and stop it with SPEED 0.` };
+        if (!s.moved || me.targetSpeed !== 0 || Math.abs(me.speed) > 0.01) return null;
         if (laps >= 2.75 && laps <= 3.4) return { ok: true, text: 'Exactly three laps!' };
         return { ok: false, text: `You stopped after ${laps.toFixed(1)} laps. The goal is 3.` };
       },
@@ -407,8 +436,20 @@ pause:
       dummies: [{ source: turret(BOSS_REST), x: 620, y: 300, heading: 180, health: BOSS_HEALTH }],
       maxTicks: 1500,
       check: (w, me) => {
+        const s = w.mission.state;
         if (!w.robots[1].alive) return { ok: true, text: 'You beat the boss!' };
         if (me.health < 40) return { ok: false, text: 'Too many hits! Finish the dodge function so you keep moving, and drive fast (try SPEED 5).' };
+        // Once moving, a tick spent neither moving nor turning (parked, or pushing straight
+        // into a wall) is a tick as an easy target. Any way of changing direction counts.
+        if (s.x !== undefined) {
+          const step = Math.hypot(me.x - s.x, me.y - s.y), turned = Math.abs(BB.geo.angleDiff(me.heading, s.heading));
+          if (step > 0.5) s.moved = true;
+          else if (s.moved && turned < 1) s.still = (s.still || 0) + 1;
+        }
+        s.x = me.x; s.y = me.y; s.heading = me.heading;
+        if (s.still > BOSS_STILL) {
+          return { ok: false, text: 'Your robot stopped moving (stuck against a wall?), so the turret could aim right at it. Driving fast isn\'t enough: keep turning while a bullet is coming (try TURN 90), so you drive away from walls too.' };
+        }
         return null;
       },
       timeUp: () => ({ ok: false, text: 'Time\'s up: the turret is still standing. Is "attack" being called?' }),
@@ -550,6 +591,7 @@ dodge_done:
       r.x = p.x; r.y = p.y;
       r.heading = r.targetHeading = r.turret = r.targetTurret = p.heading || 0;
       if (p.health) r.health = p.health;
+      r.maxHealth = p.health || BB.CONFIG.MAX_HEALTH; // full health for this robot, for health bars
       if (p.stealth) r.stealth = true; // hidden from SCAN (see World.doScan)
     };
     place(world.robots[0], def.start);
@@ -678,6 +720,8 @@ turn_turret:
 dodge_done:
     RET`;
 
+    const GRAD_NO_FRONT = 'Your "move" function never checks FRONT, so it could crash into anything. Copy the FRONT check from Mission 11 into move: GET R0, FRONT, then CMP R0, 80, a jump, and TURN 90.';
+
     const unit = [
       {
         id: 'explore',
@@ -701,10 +745,7 @@ dodge_done:
           const d = Math.round(w.mission.state.dist), areas = w.mission.state.areas.size;
           // The lesson is deciding with FRONT: a wide circle can cover the distance and the areas
           // without ever looking, so the program must read FRONT, CMP it and make a conditional jump.
-          const prog = me.vm.program, FRONT = BB.ISA.SENSOR_MAP.FRONT.id;
-          const decides = prog.some((ins) => ins.op === 'GET' && ins.args[1].v === FRONT)
-            && prog.some((ins) => ins.op === 'CMP') && prog.some((ins) => /^J(?!MP)/.test(ins.op));
-          if (!decides) return { ok: false, text: 'Your robot never decides anything with FRONT. Read it (GET R0, FRONT), compare it (CMP R0, 80), and jump so it only turns when something is close.' };
+          if (!decidesWithFront(me.vm)) return { ok: false, text: 'Your robot never decides anything with FRONT. Read it (GET R0, FRONT), compare it (CMP R0, 80), and jump so it only turns when something is close.' };
           // Driving in circles covers the distance without exploring: count the areas visited too.
           return d < 600 ? { ok: false, text: `You only drove ${d} units. Stuck against something? Check FRONT and TURN before you reach it.` }
             : d < 1200 ? { ok: false, text: `No crashes, but you only drove ${d} units. Drive a little faster: the goal is 1200.` }
@@ -942,9 +983,14 @@ look:
         obstacles: [BLOCKS[0], BLOCKS[1], BLOCKS[2]],
         dummies: [{ source: RIVAL, x: 680, y: 300, heading: 180, health: 60 }],
         maxTicks: 3000,
-        check: (w) => (!w.robots[1].alive ? { ok: true, text: 'You beat Rival. Congratulations, graduate!' } : null),
+        // "move" is Mission 11's lesson: a robot that only drives (SPEED 3, no FRONT check) can
+        // beat Rival by luck, so winning also needs a FRONT decision that really ran, as in Explore.
+        check: (w, me) => (w.robots[1].alive ? null
+          : !decidesWithFront(me.vm) ? { ok: false, text: GRAD_NO_FRONT }
+          : { ok: true, text: 'You beat Rival. Congratulations, graduate!' }),
         // Winning on time needs at least one hit: health alone could be won by Rival bumping into walls.
         timeUp: (w, me) => (!me.stats.hits ? { ok: false, text: 'Time\'s up, and Rival was never hit. Is "attack" being called, and does it FIRE?' }
+          : !decidesWithFront(me.vm) ? { ok: false, text: GRAD_NO_FRONT }
           : me.health > w.robots[1].health
           ? { ok: true, text: `Time's up, and you have more health (${Math.ceil(me.health)} vs ${Math.ceil(w.robots[1].health)}). You win, graduate!` }
           : { ok: false, text: `Time's up, and Rival has more health (${Math.ceil(w.robots[1].health)} vs ${Math.ceil(me.health)}).` }),

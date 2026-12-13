@@ -56,6 +56,8 @@ button.icon:hover { color: var(--text); }
 button.icon.danger:hover { color: var(--bad); }
 
 /* ---------- toolbar ---------- */
+/* Seed, arena and mode are greyed out during a mission (it picks its own). */
+.toolbar :is(button, select, input):disabled { opacity: .45; cursor: not-allowed; }
 .toolbar {
   display: flex;
   align-items: center;
@@ -246,6 +248,7 @@ button.card-name:focus-visible { outline: 2px solid var(--accent); outline-offse
 .errors li.error { background: rgba(255, 107, 107, .12); color: #ffb3b3; }
 .errors li.warning { background: rgba(255, 201, 77, .12); color: #ffe099; }
 .errors li.ok { color: var(--good); cursor: default; }
+.errors li:focus-visible, .trace-list li:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .errors li b { margin-right: 6px; }
 
 .debug { font-size: 12px; background: #0d1015; border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
@@ -395,6 +398,11 @@ button.card-name:focus-visible { outline: 2px solid var(--accent); outline-offse
   pointer-events: none;
 }
 body.dropping .drop-hint { display: flex; }
+/* Read by screen readers, not shown. */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
 
 @media (max-width: 1000px) {
   body { height: auto; }
