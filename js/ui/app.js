@@ -514,7 +514,8 @@
 
     /**
      * Before ticks: hand each robot's CPU its entry's breakpoints (if it runs
-     * that entry's applied code), and record a trace only for the selected robot.
+     * that entry's applied code), and record a trace for the selected robot and
+     * any robot that can stop at a breakpoint.
      */
     syncDebugger() {
       for (const r of this.world.robots) {
@@ -522,26 +523,31 @@
         // Breakpoints follow the draft as it is edited, so they only apply while it matches the running code.
         // Full screen is the competition view: nobody sees the code there, so the match never stops for them.
         r.vm.breakLines = !this.arenaFull && e && e.breakpoints.size > 0 && e.runningSource === e.source && e.draft === e.source ? e.breakpoints : null;
-        if (r.entryId !== this.selectedId) r.vm.trace = null;
+        // A robot that can stop at a breakpoint records too: stopping shows its code, and its last tick with it.
+        if (r.entryId !== this.selectedId && !r.vm.breakLines) r.vm.trace = null;
         else if (!r.vm.trace) r.vm.trace = [];
       }
     }
 
-    /** After a tick: if a robot stopped at a breakpoint, pause and show its code. */
+    /** After a tick: if robots stopped at breakpoints, pause and show one's code, naming the others. */
     checkBreakpoint() {
-      const r = this.world.robots.find((x) => x.vm.breakHit);
-      if (!r) return false;
+      const hits = this.world.robots.filter((x) => x.vm.breakHit);
+      if (!hits.length) return false;
       for (const x of this.world.robots) x.vm.breakHit = 0;
       this.running = false;
+      // The robot already on screen comes first, so its code stays put.
+      const r = hits.find((x) => x.entryId === this.selectedId) || hits[0];
+      const others = hits.filter((x) => x !== r);
+      const also = others.length ? ` Also stopped: ${others.map((x) => `${x.name} at line ${x.vm.resumeLine}`).join(', ')}.` : '';
       if (this.selectedId !== r.entryId) {
         // Someone typing in the editor keeps their code (and their caret): the match only pauses.
         if (this.editor.hasFocus && this.editor.hasFocus()) {
-          this.flash(`Paused: ${r.name} reached a breakpoint at line ${r.vm.resumeLine}. Click its card to see its code.`, 6000);
+          this.flash(`Paused: ${r.name} reached a breakpoint at line ${r.vm.resumeLine}.${also} Click its card to see its code.`, 6000);
           return true;
         }
         this.select(r.entryId);
       }
-      this.flash(`Breakpoint: ${r.name} is about to run line ${r.vm.resumeLine}.`);
+      this.flash(`Breakpoint: ${r.name} is about to run line ${r.vm.resumeLine}.${also}`, others.length ? 6000 : undefined);
       return true;
     }
 
@@ -677,7 +683,7 @@
       } else if (robot && sameInstructions(robot.vm.program, e.compiled.program)) {
         // Only comments, spacing or the appearance changed: keep the CPU (registers,
         // position in the program), with the new line numbers for markers and breakpoints.
-        robot.vm.program = e.compiled.program;
+        robot.vm.moveLines(e.compiled.program);
         this.world.renameRobot(robot, e.compiled.name);
         robot.appearance = { ...e.compiled.appearance };
         this.world.recolor(robot);

@@ -66,6 +66,31 @@
     /** Line number of the next instruction to execute (for the debugger). */
     get currentLine() { return this.lineAt(this.pc); }
 
+    /**
+     * Swap in the same instructions at new source lines (only comments or spacing
+     * changed) and move every line the CPU remembers with them: a robot paused at a
+     * breakpoint resumes past it once, and errors and the last tick point at the
+     * right lines.
+     */
+    moveLines(program) {
+      const moved = new Map(this.program.map((ins, i) => [ins.line, program[i].line]));
+      const to = (n) => (moved.has(n) ? moved.get(n) : n);
+      const text = (s) => s && s.replace(/\b([Ll]ine) (\d+)/g, (m, word, n) => `${word} ${to(+n)}`);
+      this.program = program;
+      this.resumeLine = to(this.resumeLine);
+      this.breakHit = to(this.breakHit);
+      this.faultLine = to(this.faultLine);
+      this.returnTakenAt = to(this.returnTakenAt);
+      this.pushedAt = this.pushedAt.map(to);
+      this.fault = text(this.fault);
+      for (const t of this.trace || []) {
+        t.line = to(t.line);
+        if (t.to) t.to = to(t.to);
+        t.note = text(t.note);
+        if (t.fault) t.fault = text(t.fault);
+      }
+    }
+
     /** Source line of the instruction at `pc`, wrapping like run() does. */
     lineAt(pc) {
       if (!this.program.length) return 0;

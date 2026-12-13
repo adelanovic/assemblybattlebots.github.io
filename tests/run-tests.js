@@ -299,6 +299,33 @@ test('a breakpoint stops before its line, then resumes past it on the next run',
   vm.run(50); // stops again on the next pass
   assert.deepStrictEqual([vm.breakHit, vm.regs[0], vm.regs[1]], [3, 2, 1]);
 });
+test('moveLines: a blank line added above a paused breakpoint resumes past it once', () => {
+  const vm = new BB.VM(BB.assemble('T\nINC R0\nINC R1\nWAIT').program, {});
+  vm.breakLines = new Set([3]);
+  vm.trace = [];
+  vm.run(50);
+  assert.deepStrictEqual([vm.breakHit, vm.resumeLine, vm.regs[1]], [3, 3, 0]);
+  // Same instructions, one line further down; the editor moves the breakpoint with them.
+  vm.moveLines(BB.assemble('T\nINC R0\n\nINC R1\nWAIT').program);
+  vm.breakLines = new Set([4]);
+  assert.deepStrictEqual([vm.breakHit, vm.resumeLine, vm.currentLine], [4, 4, 4]);
+  assert.deepStrictEqual(vm.trace.map((t) => t.line), [2], 'the last tick keeps pointing at the same instruction');
+  vm.run(50); // runs INC R1 without stopping a second time
+  assert.deepStrictEqual([vm.breakHit, vm.regs[1]], [0, 1]);
+});
+test('moveLines: a fault and the stack keep pointing at their instructions', () => {
+  const vm = new BB.VM(BB.assemble('T\nPUSH R0\nCALL f\nf: DIV R0, R1').program, {});
+  vm.trace = [];
+  vm.run(50);
+  assert.deepStrictEqual([vm.faultLine, vm.pushedAt], [4, [2, 3]]);
+  assert.match(vm.fault, /^Line 4: /);
+  vm.moveLines(BB.assemble('T\n; save\nPUSH R0\n\nCALL f\nf: DIV R0, R1').program);
+  assert.deepStrictEqual([vm.faultLine, vm.pushedAt], [6, [3, 5]]);
+  assert.match(vm.fault, /^Line 6: /);
+  assert.deepStrictEqual(vm.trace.map((t) => t.line), [3, 5, 6]);
+  assert.strictEqual(vm.trace[1].to, 6);
+  assert.match(vm.trace[1].note, /line 6/);
+});
 test('a breakpoint on the first line of a tick still stops every pass', () => {
   const vm = new BB.VM(BB.assemble('T\nINC R0\nWAIT').program, {});
   vm.breakLines = new Set([2]);

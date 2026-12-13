@@ -250,6 +250,40 @@ test('a breakpoint in another robot pauses without swapping the code being typed
   void b;
 });
 
+test('two robots at breakpoints in the same tick are both reported', () => {
+  reset();
+  const { app, a, b } = breakpointApp();
+  app.editor.setBreakpoints = () => {};
+  a.breakpoints.add(2); // Ay's WAIT: stops on the first tick, like Bee's INC
+  app.syncDebugger();
+  assert.ok(app.world.robots.every((r) => Array.isArray(r.vm.trace)), 'robots that can stop record their tick');
+  app.world.step();
+  assert.strictEqual(app.checkBreakpoint(), true);
+  assert.deepStrictEqual(app.selects, [], 'the robot already on screen is the one shown');
+  assert.match(app.message, /Ay is about to run line 2\. Also stopped: Bee at line 3\./);
+  assert.ok(app.world.robots.every((r) => !r.vm.breakHit));
+  void b;
+});
+
+test('applying a blank line above a paused breakpoint resumes past it once', () => {
+  reset();
+  const { app, b } = breakpointApp();
+  app.selectedId = b.id;
+  app.syncDebugger();
+  app.world.step();
+  assert.strictEqual(app.checkBreakpoint(), true);
+  const robot = app.robotFor(b.id);
+  b.draft = 'Bee\nloop:\n\nINC R0\nJMP loop';
+  app.moveBreakpoints(b, b.source, b.draft);
+  app.applyDraft();
+  assert.match(app.message, /kept going/);
+  assert.strictEqual(app.robotFor(b.id), robot);
+  assert.deepStrictEqual([robot.vm.resumeLine, [...b.breakpoints]], [4, [4]]);
+  app.syncDebugger();
+  app.world.step();
+  assert.strictEqual(robot.vm.regs[0], 1, 'INC ran instead of stopping on it again');
+});
+
 test('full screen competitions never stop at breakpoints', () => {
   const { app } = breakpointApp();
   app.arenaFull = true;
