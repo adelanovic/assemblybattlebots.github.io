@@ -89,6 +89,12 @@
       a.every((ins, i) => ins.op === b[i].op && JSON.stringify(ins.args) === JSON.stringify(b[i].args));
   }
 
+  /** A match seed from the Seed box or a save: a whole number from 1 up; anything else is 1. */
+  function cleanSeed(value) {
+    const n = parseInt(value, 10);
+    return n >= 1 ? Math.min(n, 0x7FFFFFFF) : 1;
+  }
+
   /** Only integer line numbers survive from a save (older saves, or damaged ones). */
   const cleanLines = (lines) => (Array.isArray(lines) ? lines.filter(Number.isInteger) : []);
 
@@ -398,7 +404,7 @@
       this.lastFrameTime = null;
       this.missionReported = false;
       if (this.mission) { this.resetMission(); return; }
-      const seed = parseInt($('#seed').value, 10) || 1;
+      const seed = cleanSeed($('#seed').value);
       const valid = this.entries.filter((e) => !e.compiled.errors.length);
       const playing = this.teamSize ? valid.filter((e) => e.team) : valid;
       for (const e of this.entries) e.runningSource = playing.includes(e) ? e.source : null;
@@ -1646,7 +1652,7 @@
       document.body.classList.toggle('simple', this.simple);
       // Match settings come back even when the roster was emptied: only the robots fall back to the examples.
       if (saved && typeof saved === 'object') {
-        if (saved.seed) $('#seed').value = saved.seed;
+        if (saved.seed) $('#seed').value = String(cleanSeed(saved.seed));
         if (BB.World.ARENAS[saved.arena]) $('#arena-type').value = saved.arena;
         if (MODES[saved.mode]) this.mode = saved.mode;
       }
@@ -1672,7 +1678,8 @@
       $('#btn-step').onclick = () => this.stepOnce();
       $('#btn-reset').onclick = () => this.resetMatch();
       $('#btn-dice').onclick = $('#fs-dice').onclick = () => { $('#seed').value = 1 + Math.floor(Math.random() * 99999); this.rosterChanged(); };
-      $('#seed').onchange = () => this.rosterChanged();
+      // The box shows the seed the match really uses: 0, -5 or a blank box becomes 1.
+      $('#seed').onchange = () => { $('#seed').value = String(cleanSeed($('#seed').value)); this.rosterChanged(); };
       const arenaSel = $('#arena-type');
       arenaSel.innerHTML = Object.entries(BB.World.ARENAS)
         .map(([key, a]) => `<option value="${key}" title="${esc(a.desc)}">${esc(a.label)}</option>`).join('');

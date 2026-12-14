@@ -203,6 +203,9 @@ button.card-name:focus-visible { outline: 2px solid var(--accent); outline-offse
   background: rgba(255, 107, 107, .35);
 }
 .ce-gutter .bp::before { background: var(--bad); }
+/* Breakpoint on a line with an error: a bigger dot with the error's ✗ inside it, so both show. */
+.ce-gutter .err.bp::before { left: 3px; width: 13px; height: 13px; margin-top: -6.5px; box-shadow: 0 0 0 1px #fff; }
+.ce-gutter .err.bp::after { left: 6px; z-index: 1; font-size: 10px; }
 /* Line overlays, scrolled with translateY. Behind the code: run next / crashed bands
    and run counts. Over the code (.ce-cover): dimming for lines that never ran. */
 .ce-marks { position: absolute; top: 8px; left: 0; right: 0; pointer-events: none; }
@@ -394,6 +397,7 @@ button.card-name:focus-visible { outline: 2px solid var(--accent); outline-offse
   display: none;
   position: fixed;
   inset: 0;
+  z-index: 60; /* above the full-screen arena (50) */
   background: rgba(15, 18, 24, .85);
   border: 3px dashed var(--accent);
   font-size: 22px;

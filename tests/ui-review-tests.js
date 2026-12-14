@@ -79,9 +79,9 @@ const load = (file, from, to) => {
   if (from) assert.ok(src.includes(from), `tests: ${file} no longer contains "${from}", update the loader`);
   scriptVm.runInContext(from ? src.replace(from, to) : src, context, { filename: file });
 };
-load('js/ui/editor.js');
-load('js/ui/app.js', 'BB.app = new App();', 'BB.App = App;');
-const { App, CodeEditor } = uiBB;
+load('js/ui/editor.js', 'BB.CodeEditor = CodeEditor;', 'BB.CodeEditor = CodeEditor; BB.highlightLine = highlightLine;');
+load('js/ui/app.js', 'BB.app = new App();', 'BB.App = App; BB.cleanSeed = cleanSeed;');
+const { App, CodeEditor, cleanSeed, highlightLine } = uiBB;
 
 const asm = (src) => BB.assemble(src);
 const reset = () => { for (const k of Object.keys(els)) delete els[k]; store.clear(); doc.activeElement = null; };
@@ -387,6 +387,22 @@ test('an emptied roster still restores seed, arena and mode before the examples 
   assert.strictEqual(app.entries.length, BB.EXAMPLES.length, 'examples fill the empty roster');
   assert.deepStrictEqual(TEAMS(app), { A: 2, B: 2 }, 'and fill the restored teams');
 });
+test('the seed is a whole number from 1 up, in a save and in the box', () => {
+  assert.deepStrictEqual(['7', '2.7', '0', '-5', '', 'abc', '99999999999'].map(cleanSeed), [7, 2, 1, 1, 1, 1, 0x7FFFFFFF]);
+  reset();
+  store.set('battlebots.roster.v1', JSON.stringify({ seed: '-5', entries: [] }));
+  const app = fakeApp();
+  app.select = () => {};
+  app.restore();
+  assert.strictEqual(doc.querySelector('#seed').value, '1', 'a damaged saved seed shows the seed in use');
+});
+
+test('upper-case 0X hex numbers are coloured as one number, like 0x', () => {
+  for (const hex of ['0x1F', '0X1F', '-0X1f']) {
+    assert.ok(highlightLine(`MOV R0, ${hex}`, 1).includes(`<span class="t-num">${hex}</span>`), hex);
+  }
+});
+
 function TEAMS(app) {
   const n = { A: 0, B: 0 };
   for (const e of app.entries) if (e.team) n[e.team]++;

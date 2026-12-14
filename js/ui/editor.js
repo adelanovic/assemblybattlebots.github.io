@@ -19,7 +19,7 @@
     // `.boom fire`: after an appearance setting, a word is a style name, not the FIRE instruction.
     const setting = /^\s*\.([A-Za-z]+)/.exec(code);
     const isStyle = !!setting && Object.prototype.hasOwnProperty.call(BB.ISA.APPEARANCE, setting[1].toLowerCase());
-    let html = code.replace(/(\.[A-Za-z]+)|(\[|\])|([A-Za-z_][A-Za-z0-9_]*:)|([A-Za-z_][A-Za-z0-9_]*)|(-?0x[0-9a-fA-F]+|-?\d+)|([^\w.\[\]-]+|.)/g,
+    let html = code.replace(/(\.[A-Za-z]+)|(\[|\])|([A-Za-z_][A-Za-z0-9_]*:)|([A-Za-z_][A-Za-z0-9_]*)|(-?0[xX][0-9a-fA-F]+|-?\d+)|([^\w.\[\]-]+|.)/g,
       (m, dir, br, label, word, num, other) => {
         if (dir) return `<span class="t-dir">${esc(m)}</span>`;
         if (br) return `<span class="t-br">${m}</span>`;
