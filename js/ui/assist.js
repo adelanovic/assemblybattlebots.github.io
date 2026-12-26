@@ -122,7 +122,7 @@
         detail: firstSentence((BB.explain && BB.explain.instruction(ins.op)) || ins.summary),
       }));
     } else {
-      const op = /^\s*([A-Za-z]+)\s/.exec(head);
+      const op = /^\s*([A-Za-z]\w*)\s/.exec(head); // \w: ATAN2 has a digit
       const spec = op && INSTRUCTION_MAP[op[1].toUpperCase()];
       if (!spec) return null;
       const argIndex = (head.slice(op[0].length).match(/,/g) || []).length;

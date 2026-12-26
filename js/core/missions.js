@@ -991,10 +991,14 @@ main:
             const straight = Math.abs(BB.geo.angleDiff(t.heading, 90)) < 20 || Math.abs(BB.geo.angleDiff(t.heading, 270)) < 20;
             if (!f || d < f.best) s.live.set(p.id, { best: d, ahead: dx * vx + dy * vy > 0, straight });
           }
-          for (const [id, f] of s.live) {
-            if (seen.has(id)) continue;
+          // Bullets gone since the last tick. A hit is not a miss, though it was last seen up to a tick's
+          // flight away: of the bullets that ended together, the nearest are the ones that hit.
+          const gone = [...s.live].filter(([id]) => !seen.has(id)).sort((a, b) => a[1].best - b[1].best);
+          const newHits = me.stats.hits - (s.hits || 0);
+          s.hits = me.stats.hits;
+          for (const [i, [id, f]] of gone.entries()) {
             s.live.delete(id);
-            if (f.best > R + 2 && f.straight) s[f.ahead ? 'ahead' : 'behind'] = (s[f.ahead ? 'ahead' : 'behind'] || 0) + 1;
+            if (i >= newHits && f.best > R + 2 && f.straight) s[f.ahead ? 'ahead' : 'behind'] = (s[f.ahead ? 'ahead' : 'behind'] || 0) + 1;
           }
           if (me.stats.shots - me.stats.hits >= 10) {
             const ahead = s.ahead || 0, behind = s.behind || 0;

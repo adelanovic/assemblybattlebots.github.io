@@ -57,11 +57,15 @@
   /** Travel distance before a moving circle touches a rect; unit direction. */
   function sweptCircleRect(ox, oy, dx, dy, radius, r) {
     // Minkowski sum: two face strips and four round corners, not an AABB.
+    const EPS = 1e-9, STEP = 1e-6;
     const stripDistance = (strip) => {
       const distance = rayRect(ox, oy, dx, dy, strip);
-      // Contact behind us must not prevent driving away from a wall.
-      if (distance === 0 && !pointInRect(ox + dx * 1e-7, oy + dy * 1e-7, strip)) return Infinity;
-      return distance;
+      if (distance === Infinity) return Infinity;
+      // Only entering the strip is a collision. Touching a wall must not prevent driving away from it
+      // or along it, so a point just past the contact has to be properly inside, not on the edge.
+      const inside = { x: strip.x + EPS, y: strip.y + EPS, w: strip.w - 2 * EPS, h: strip.h - 2 * EPS };
+      const past = distance + STEP;
+      return pointInRect(ox + dx * past, oy + dy * past, inside) ? distance : Infinity;
     };
     let t = Math.min(
       stripDistance({ x: r.x - radius, y: r.y, w: r.w + 2 * radius, h: r.h }),
@@ -72,9 +76,9 @@
       const c = vx * vx + vy * vy - radius * radius;
       const b = vx * dx + vy * dy;
       // Touching a corner (rounding can put us a hair inside) only blocks driving toward it.
-      if (c < 0) { if (b < 0) return 0; continue; }
+      if (c < 0) { if (b < -STEP) return 0; continue; }
       const discriminant = b * b - c;
-      if (discriminant < 0) continue;
+      if (discriminant <= STEP) continue; // misses the corner, or only grazes it (driving along a face)
       const near = -b - Math.sqrt(discriminant);
       if (near >= 0) t = Math.min(t, near);
     }

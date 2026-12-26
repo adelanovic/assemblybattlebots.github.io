@@ -708,5 +708,47 @@ test('resetting mission progress by keyboard keeps focus on the Reset button or 
   assert.strictEqual(doc.activeElement, doc.querySelector('#mb-head'));
 });
 
+test('autocomplete offers operands for ATAN2 (its name has a digit)', () => {
+  const src = 'Bot\n.def RISE 5\nATAN2 R0, RI';
+  const found = BB.assist.completions(src, src.length);
+  assert.ok(found && found.items.some((i) => i.text === 'RISE'));
+});
+
+test('inserted snippets rename labels that clash with a constant', () => {
+  for (const dir of ['.def', '.const', '.equ']) {
+    const program = 'Bot\n' + dir + ' Repeat 5\n';
+    assert.deepStrictEqual(asm(program + BB.snippetFor('repeat', program)).errors, [], dir);
+  }
+});
+
+test('hovering a memory operand shows that operand, not the first on the line', () => {
+  reset();
+  const app = fakeApp(), line = 'x: MOV [0], [R1+2]';
+  const e = app.makeEntry('a.asm', 'Bot\n' + line + '\nHALT');
+  app.entries.push(e);
+  app.selectedId = e.id;
+  e.runningSource = app.editor.value = e.source;
+  app.world = new BB.World({ entries: [{ id: e.id, name: 'Bot', program: e.compiled.program }] });
+  app.world.robots[0].vm.mem.set([11, 22, 33]);
+  const hover = (word) => app.helpFor(word, { line: 2, index: line.indexOf(word), memory: true });
+  assert.match(hover('[0]'), /\[0\] holds 11/);
+  assert.match(hover('[R1+2]'), /\[2\] holds 33/);
+});
+
+test('mission code survives switching missions, and Start over works, when the browser cannot save', () => {
+  const app = missionApp(), [one, two] = BB.MISSIONS, save = localStorage.setItem;
+  const edited = one.starter.replace('SPEED 0', 'SPEED 5');
+  localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+  try {
+    app.startMission(one.id);
+    app.missionEntry.source = app.missionEntry.draft = edited;
+    app.startMission(two.id);
+    app.startMission(one.id);
+    assert.strictEqual(app.missionEntry.draft, edited, 'edits kept');
+    app.restartMissionCode();
+    assert.strictEqual(app.missionEntry.draft, one.starter, 'Start over restores the starter');
+  } finally { localStorage.setItem = save; }
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

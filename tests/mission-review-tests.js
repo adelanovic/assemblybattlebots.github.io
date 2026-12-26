@@ -237,5 +237,13 @@ test('every mission: official solution passes and starter fails, across seeds', 
   }
 });
 
+test('lead: bullets that hit are never counted as misses', () => {
+  for (let lead = 0; lead <= 30; lead++) {
+    const w = playWorld('lead', M('lead').starter.replace('.def LEAD 0 ', '.def LEAD ' + lead + ' '));
+    const { shots, hits } = w.robots[0].stats, { ahead = 0, behind = 0 } = w.mission.state;
+    assert.ok(ahead + behind <= shots - hits, 'LEAD ' + lead + ': ' + (ahead + behind) + ' misses counted, at most ' + (shots - hits) + ' real');
+  }
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -253,5 +253,31 @@ test('cli: wildcards that match nothing, or sit in a folder name, say so', () =>
   assert.match(missing.stderr, /can't find examples\/nope\.asm/);
 });
 
+test('FRONT: driving along an obstacle the robot is touching is not blocked', () => {
+  const box = { x: 300, y: 300, w: 140, h: 20 };
+  const front = (x, y, heading) => {
+    const w = range({ x, y, turret: 0, obstacles: [box] });
+    w.robots[0].heading = heading;
+    return w.sense(w.robots[0], BB.ISA.SENSOR_MAP.FRONT.id);
+  };
+  // Along each face, exactly touching or a rounding error in or out: free all the way to the arena wall.
+  for (const off of [0, 1e-13, -1e-13]) {
+    assert.strictEqual(front(340, 300 - R + off, 0), C.ARENA_W - 340 - R, 'top, right');
+    assert.strictEqual(front(340, 300 - R + off, 180), 340 - R, 'top, left');
+    assert.strictEqual(front(340, 320 + R + off, 0), C.ARENA_W - 340 - R, 'bottom, right');
+    assert.strictEqual(front(300 - R + off, 310, 90), C.ARENA_H - 310 - R, 'left, down');
+    assert.strictEqual(front(440 + R + off, 310, 270), 310 - R, 'right, up');
+  }
+  assert.strictEqual(front(340, 300 - R, 90), 0, 'into the face is still blocked');
+  assert.strictEqual(front(340, 300 - R, 1), 0, 'and so is a slight angle into it');
+  assert.ok(front(340, 300 - R, 270) > 0, 'driving away is free');
+  assert.strictEqual(front(340, 200, 90), 84, 'the distance to a face ahead is unchanged');
+});
+
+test('assembler: ATAN2 on the name line is recognised as code', () => {
+  const res = BB.assemble('ATAN2 R0, R1, R2\nWAIT');
+  assert.ok(res.warnings.some((x) => x.line === 1 && /won't run as code/.test(x.message)));
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

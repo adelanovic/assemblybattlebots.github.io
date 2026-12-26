@@ -4,7 +4,7 @@
  * check that every one assembles.
  *
  * Labels inside a snippet are renamed (skip -> skip2) when the program
- * already uses them, so inserting the same pattern twice still assembles.
+ * already uses the name (for a label or a constant), so inserting the same pattern twice still assembles.
  * A "; code here" comment marks where the student's own code goes: the cursor
  * waits on a fresh line under it (or after a pattern without one).
  */
@@ -101,8 +101,8 @@ no_danger:`,
     },
   ];
 
-  /** Labels defined in `text` (upper case, as the assembler compares them). */
-  function labelsIn(text) {
+  /** Labels and .def constants defined in `text` (upper case): the assembler keeps them in one set of names. */
+  function namesIn(text) {
     const found = new Set();
     for (const line of text.split('\n')) {
       let code = line.replace(/[;#].*$/, '');
@@ -111,17 +111,19 @@ no_danger:`,
         found.add(m[1].toUpperCase());
         code = code.slice(m[0].length);
       }
+      const def = /^\s*\.(?:def|const|equ)\s+([A-Za-z_]\w*)/i.exec(code);
+      if (def) found.add(def[1].toUpperCase());
     }
     return found;
   }
 
-  /** Snippet `id`'s code, with any label that `program` already uses renamed. */
+  /** Snippet `id`'s code, with any label whose name `program` already uses renamed. */
   function snippetFor(id, program = '') {
     const s = SNIPPETS.find((x) => x.id === id);
     if (!s) return null;
-    const taken = labelsIn(program);
+    const taken = namesIn(program);
     let code = s.code;
-    for (const label of labelsIn(s.code)) {
+    for (const label of namesIn(s.code)) {
       if (!taken.has(label)) continue;
       let n = 2;
       while (taken.has(`${label}${n}`)) n++;

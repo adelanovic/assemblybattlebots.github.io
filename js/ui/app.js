@@ -1373,8 +1373,10 @@
         // Which slot it means right now, from the running program (only when the editor shows that program).
         let now = '';
         const ins = r && e.runningSource === this.editor.value && r.vm.program.find((i) => i.line === at.line);
-        const a = ins && ins.args.find((x) => x.k === 'mem');
-        if (a) {
+        // The commas before the hovered [ ] say which operand it is: MOV [0], [1] has two.
+        const operand = this.editor.value.split('\n')[at.line - 1].slice(0, at.index).split(',').length - 1;
+        const a = ins && ins.args[operand];
+        if (a && a.k === 'mem') {
           const addr = (a.r >= 0 ? r.vm.regs[a.r] : 0) + a.off;
           now = live(addr >= 0 && addr < C.MEMORY_SIZE ? `[${addr}] holds ${r.vm.mem[addr]}` : `[${addr}], outside memory: this would crash`);
         }
@@ -1597,6 +1599,12 @@
 
     persist() {
       this.unsavedEdits = false;
+      // Mission code goes into memory first, so it survives switching missions even when saving fails.
+      // Both versions: the last applied code (what the arena runs) and the editor text.
+      if (this.missionEntry) {
+        const me = this.missionEntry;
+        this.missionState.code[this.mission.id] = { source: me.source, draft: me.draft, breakpoints: [...me.breakpoints] };
+      }
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
           seed: $('#seed').value,
@@ -1607,11 +1615,6 @@
           calm: this.calmChoice, // null: not chosen by hand, so it follows Simple view
           entries: this.entries.map((e) => ({ filename: e.filename, keepName: !!e.keepName, source: e.source, draft: e.draft, team: e.team, breakpoints: [...e.breakpoints] })),
         }));
-        // Both versions: the last applied code (what the arena runs) and the editor text.
-        if (this.missionEntry) {
-          const me = this.missionEntry;
-          this.missionState.code[this.mission.id] = { source: me.source, draft: me.draft, breakpoints: [...me.breakpoints] };
-        }
         localStorage.setItem(MISSION_KEY, JSON.stringify(this.missionState));
       } catch (_) {
         // Private window, storage turned off or full: say so once, so nobody loses work by surprise.

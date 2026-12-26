@@ -96,7 +96,7 @@
       return code ? { label: label[1].toUpperCase() } : null;
     }
     if (line[0] === '.') return { label: null };
-    const m = /^([A-Za-z]+)\s+(\S.*)$/.exec(line);
+    const m = /^([A-Za-z]\w*)\s+(\S.*)$/.exec(line); // \w: ATAN2 has a digit
     const spec = m && INSTRUCTION_MAP[m[1].toUpperCase()];
     if (!spec || !spec.args.length) return null; // "Fire" or "Turn Left" are fine names
     // A jump is code only if its label is defined further down ("Call Me" has no "me:").
