@@ -30,13 +30,15 @@
   const MAX_FILE_BYTES = 100 * 1024;
   const FONT_KEY = 'battlebots.fontsize';
   const FONT_SIZES = [11, 13, 15, 17, 20, 24]; // code text sizes, px
-  // Full screen soundtrack: "Futility Belt" by Aron Elal (iamoneabe), CC0, credited in the README.
-  // https://opengameart.org/content/futility-belt
-  const MUSIC = { src: 'audio/futilitybelt.mp3' };
+  // Full screen soundtrack, played in random order. All CC0 from OpenGameArt, credited in the README.
+  const SONGS = ['futilitybelt', 'battle-theme-a', 'epic-rock-battle', 'chiptune-level-1', 'determined-pursuit'].map((name) => `audio/${name}.mp3`);
+  const FINAL_SONG = 'audio/battle-theme-a.mp3'; // a tournament saves this one for its last round
   const MUSIC_KEY = 'battlebots.music';
   const LAYOUT_KEY = 'battlebots.layout.v1';
   const TOUR_ROUNDS = [3, 5, 10, 15, 20]; // choices for a tournament's length
   const TOUR_DEFAULT = 10;
+  const TOUR_INTRO = 2000;  // ms the robots hold still at the start of a round, so the crowd can find theirs
+  const TOUR_WAIT = 11200;  // ms the scoreboard stays up when rounds play automatically (it takes 1.2 s to appear)
   const TOUR_ARENA = 'random'; // a new map every round, so no robot is built around one map
   const randomSeed = () => 1 + Math.floor(Math.random() * 99999);
   const ordinal = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
@@ -237,9 +239,11 @@
       this.mission = null;      // the mission being played (from BB.MISSIONS), or null
       this.missionEntry = null; // its code, shaped like a roster entry but not in the roster
       this.missionState = { done: [], code: {}, fails: {} };
-      // The tournament being played, or null: { rounds, round (from 1), scored }. A round past `rounds`
+      // The tournament being played, or null: { rounds, round (from 1), scored, auto }. A round past `rounds`
       // is a tiebreak. Each player's results are in its roster entry: places[i] is where it came in round i + 1.
       this.tour = null;
+      this.tourIntro = null;    // ms until the round on screen starts by itself, or null
+      this.tourWait = null;     // ms until the next round is set up by itself (tour.auto), or null. Neither is saved.
 
       this.renderer = new BB.Renderer($('#arena'));
       this.fitArena();
@@ -411,6 +415,7 @@
       this.acc = 0;
       this.lastFrameTime = null;
       this.missionReported = false;
+      this.tourIntro = this.tourWait = null;
       if (this.mission) { this.resetMission(); return; }
       const seed = cleanSeed($('#seed').value);
       const valid = this.entries.filter((e) => !e.compiled.errors.length);
@@ -496,6 +501,7 @@
     }
 
     toggleRun() {
+      if (this.tourIntro != null) { this.tourIntro = null; this.updatePanels(true); return; } // Pause during the hold: wait for Start
       if (this.tour && this.tour.scored) { this.nextRound(); return; }
       if (!this.running && !this.applyPendingEdits()) return;
       if (this.world.over) this.resetMatch();
@@ -512,6 +518,7 @@
 
     stepOnce() {
       if (this.tour && this.tour.scored) { this.flash('This round is over. Press Next round.'); return; }
+      this.tourIntro = null;
       if (!this.applyPendingEdits()) return;
       if (this.world.over) {
         this.flash(this.mission ? 'This attempt is over. Press ▶ Try again, or R to reset and then Step.'
@@ -625,6 +632,7 @@
         this.checkMissionResult();
         this.checkRoundResult();
       }
+      this.tickTournament(elapsed);
       // While paused, little moves (the selection ring), so 15 frames a second is plenty and saves
       // battery on school laptops. But for 2 s after it stops (the match ended, or Pause), keep full
       // speed so the last explosion and the victory card play smoothly, not in slow motion.
@@ -1263,21 +1271,30 @@
 
     /**
      * The soundtrack plays only in full screen (the competition view), fading in and out.
-     * The file is only downloaded the first time it's needed; if it's missing, the button hides.
+     * A song is only downloaded when its turn comes; if none can be loaded, the button hides.
      */
     updateMusic() {
       const want = !!this.arenaFull && this.musicOn && !this.musicMissing;
       if (want && !this.music) {
-        this.music = new Audio(MUSIC.src);
-        this.music.loop = true;
-        this.music.volume = 0;
+        // One player for every song: iPads only let a player start by itself once a tap has started it.
+        const player = this.music = new Audio(this.nextSong());
+        player.volume = 0;
         this.musicLevel = 0;
-        this.music.addEventListener('error', () => { this.musicMissing = true; this.music = null; this.showMusicButton(); });
+        player.addEventListener('ended', () => { player.src = this.nextSong(); this.updateMusic(); });
+        player.addEventListener('error', () => {
+          this.songs = this.songs.filter((src) => src !== this.song); // missing or unplayable: skip it from now on
+          if (this.songs.length) { player.src = this.nextSong(); this.updateMusic(); return; }
+          this.musicMissing = true;
+          this.music = null;
+          this.showMusicButton();
+        });
       }
       const audio = this.music;
       if (!audio) return;
       clearInterval(this.musicFade);
-      const target = want ? 0.5 : 0;
+      const target = want && !this.songChanging ? 0.5 : 0;
+      // Music that was off comes back with a song that fits the round.
+      if (want && audio.paused && this.wrongSong()) audio.src = this.nextSong();
       if (want && audio.paused) audio.play().catch(() => { /* blocked until the next click; harmless */ });
       // About half a second either way. The level is tracked here rather than read back from
       // audio.volume: iPhones and iPads ignore volume changes (it always reads 1), and a fade
@@ -1288,9 +1305,52 @@
         try { audio.volume = this.musicLevel; } catch (_) { /* read-only on some devices */ }
         if (this.musicLevel === target) {
           clearInterval(this.musicFade);
-          if (!want) audio.pause();
+          if (this.songChanging) { // faded out: bring in the next song
+            this.songChanging = false;
+            audio.pause();
+            audio.src = this.nextSong();
+            this.updateMusic();
+          } else if (!want) audio.pause();
         }
       }, 50);
+    }
+
+    /** The last round of a tournament, or a tiebreak after it: time for FINAL_SONG (if it could be loaded). */
+    finalSongDue() {
+      return !!this.tour && this.tour.round >= this.tour.rounds && (this.songs || SONGS).includes(FINAL_SONG);
+    }
+
+    /** FINAL_SONG in an earlier round of a tournament, or another song in the last one. */
+    wrongSong() { return !!this.tour && (this.song === FINAL_SONG) !== this.finalSongDue(); }
+
+    /**
+     * The next song in a shuffle: every song plays once before any repeats, and never the same one twice
+     * in a row. A tournament keeps FINAL_SONG out of the shuffle, then plays it all through the last round.
+     */
+    nextSong() {
+      if (!this.songs) this.songs = [...SONGS];
+      if (this.finalSongDue()) return (this.song = FINAL_SONG);
+      const pool = this.songs.filter((src) => !this.tour || src !== FINAL_SONG || this.songs.length === 1);
+      this.songQueue = (this.songQueue || []).filter((src) => pool.includes(src));
+      if (!this.songQueue.length) {
+        const q = [...pool];
+        for (let i = q.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [q[i], q[j]] = [q[j], q[i]];
+        }
+        if (q.length > 1 && q[0] === this.song) q.push(q.shift());
+        this.songQueue = q;
+      }
+      this.song = this.songQueue.shift();
+      return this.song;
+    }
+
+    /** Fade to the next song, if one is playing. */
+    changeSong() {
+      if (!this.music || this.music.paused) return;
+      if (this.finalSongDue() && this.song === FINAL_SONG) return; // a tiebreak: the final song plays on
+      this.songChanging = true;
+      this.updateMusic();
     }
 
     showShortcuts(open) {
@@ -1488,20 +1548,22 @@
 
     tourRunLabel() {
       const t = this.tour;
+      if (this.tourIntro != null) return '❚❚ Pause';
       if (this.tourFinished) return '🏆 Finished';
-      if (t.scored) return t.round >= t.rounds ? '▶ Play tiebreak' : '▶ Next round';
+      if (t.scored) return t.round >= t.rounds ? '▶ Play tiebreak'
+        : `▶ Next round${this.tourWait != null ? ` (${Math.min(10, Math.ceil(this.tourWait / 1000))})` : ''}`;
       return this.world && this.world.tick > 0 ? '▶ Resume' : t.round > t.rounds ? '▶ Start tiebreak' : `▶ Start round ${t.round}`;
     }
 
     /** Begin a tournament with the robots `ids`, which must all assemble. */
-    startTournament(ids, rounds) {
+    startTournament(ids, rounds, auto = false) {
       const players = this.entries.filter((e) => ids.includes(e.id) && !e.compiled.errors.length);
       if (players.length < 2) { this.flash('A tournament needs at least 2 working robots.'); return false; }
       if (this.mission) this.exitMission();
       this.mode = 'ffa';
       $('#mode-type').value = 'ffa';
       for (const e of this.entries) e.places = players.includes(e) ? [] : null;
-      this.tour = { rounds, round: 1, scored: false };
+      this.tour = { rounds, round: 1, scored: false, auto };
       if (!this.selected || !this.entries.includes(this.selected)) this.select(players[0].id);
       this.beginRound();
       this.flash('Round 1 is ready. Press F for full screen, then ▶ Start.', 6000);
@@ -1515,11 +1577,50 @@
       this.resetMatch();
     }
 
+    /** Set up the next round. It starts by itself after a short hold, so each round is one click. */
     nextRound() {
       if (this.tourFinished) { this.flash('The tournament is over. To start another, leave full screen and open 🏆 Tournament.'); return; }
       this.tour.round++;
       this.tour.scored = false;
       this.beginRound();
+      this.tourIntro = TOUR_INTRO;
+      this.changeSong(); // every round gets its own song
+      this.updatePanels(true);
+    }
+
+    /** With "play all rounds automatically" on, count down to the next round. A tiebreak waits for a click. */
+    startCountdown() {
+      const t = this.tour;
+      this.tourWait = t && t.auto && t.scored && t.round < t.rounds ? TOUR_WAIT : null;
+    }
+
+    /** Stop the countdown: the scoreboard stays until Next round is pressed. Later rounds still count down. */
+    holdCountdown() {
+      this.tourWait = null;
+      this.updatePanels(true);
+    }
+
+    /** Each frame: run the hold before a round and the countdown after one. Both wait while a dialog is open. */
+    tickTournament(elapsed) {
+      if (!this.tour || !$('#tournament').hidden || !$('#shortcuts').hidden) return;
+      if (this.tourIntro != null) {
+        this.tourIntro -= elapsed;
+        if (this.tourIntro > 0) return;
+        this.tourIntro = null;
+        this.running = true;
+        this.updatePanels(true);
+      } else if (this.tourWait != null) {
+        this.tourWait -= elapsed;
+        if (this.tourWait <= 0) this.nextRound();
+      }
+    }
+
+    /** The checkbox in the 🏆 window, which also works part-way through a tournament. */
+    setTourAuto(on) {
+      if (!this.tour) return; // not started yet: Start reads the checkbox
+      this.tour.auto = on;
+      this.persist();
+      this.startCountdown();
     }
 
     /** Once per round, when its match ends: save where every robot finished. */
@@ -1530,6 +1631,7 @@
       this.tour.scored = true;
       this.running = false;
       this.persist();
+      this.startCountdown();
     }
 
     endTournament() {
@@ -1568,7 +1670,8 @@
       const note = this.tourFinished ? 'Final standings' : last ? 'Only the tied robots play the tiebreak' : '3 points for 1st, 2 for 2nd, 1 for 3rd';
       const map = `${esc(BB.World.ARENAS[this.world.arena].label)} arena, seed ${this.world.seed}`;
       return `<div class="panel"><h2>${title}</h2><p>${note} · ${map}</p>${this.tourTable(true)}${
-        this.tourFinished ? '' : `<div class="welcome-actions"><button class="primary" data-tour="next">${this.tourRunLabel()}</button></div>`}</div>`;
+        this.tourFinished ? '' : `<div class="welcome-actions"><button class="primary" data-tour="next"></button>${
+          this.tourWait != null ? '<button data-tour="hold">❚❚ Pause</button>' : ''}</div>`}</div>`;
     }
 
     /** The scoreboard, the points beside a full-screen arena, and the toolbar button. Rebuilt only on change. */
@@ -1581,6 +1684,10 @@
         el.innerHTML = html;
       };
       set('#tour-board', t && t.scored ? this.tourBoardHtml() : '');
+      // The label counts down inside the same button: replacing the button could swallow a click on it.
+      const next = t && t.scored ? $('#tour-board [data-tour="next"]') : null;
+      if (next && next.textContent !== this.tourRunLabel()) next.textContent = this.tourRunLabel();
+      set('#tour-intro', t && this.tourIntro != null ? `<b>${this.tourRoundName()}</b>` : '');
       set('#tour-strip', t && !t.scored ? `<b>${this.tourRoundName()}</b><ol>${this.tourStandings().map((s) =>
         `<li><span class="swatch" style="background:${s.color}"></span><span>${esc(s.name)}</span><b>${s.points}</b></li>`).join('')}</ol>` : '');
       const label = t ? `🏆 ${this.tourRoundName()}` : '🏆 Tournament';
@@ -1605,8 +1712,13 @@
     tourStatusHtml() {
       return `<h2 id="tour-title">🏆 Tournament: ${this.tourRoundName()}</h2>${this.tourTable(false)}
         <p class="muted">Robots and code are locked until the tournament ends. Scores are saved in this browser.</p>
+        ${this.tourAutoBox(this.tour.auto)}
         <div class="welcome-actions"><button id="tour-main" class="primary" data-tour="close">Back to the match</button>
           <button data-tour="end">End tournament…</button></div>`;
+    }
+
+    tourAutoBox(on) {
+      return `<label class="tour-auto"><input type="checkbox" id="tour-auto"${on ? ' checked' : ''}> <span>Play all rounds automatically<small>The scoreboard shows for 10 seconds, then the next round starts by itself.</small></span></label>`;
     }
 
     tourSetupHtml() {
@@ -1631,6 +1743,7 @@
           <label>Rounds <select id="tour-rounds">${TOUR_ROUNDS.map((n) => `<option${n === TOUR_DEFAULT ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
           <label>Arena <select id="tour-arena">${Object.entries(BB.World.ARENAS).map(([key, a]) => `<option value="${key}"${key === TOUR_ARENA ? ' selected' : ''}>${esc(a.label)}</option>`).join('')}</select></label>
         </div>
+        ${this.tourAutoBox(false)}
         <div class="welcome-actions"><button id="tour-main" class="primary" data-tour="start">Start tournament</button><button data-tour="close">Cancel</button></div>`;
     }
 
@@ -1638,10 +1751,11 @@
       if (action === 'close') this.showTournament(false);
       else if (action === 'end') this.endTournament();
       else if (action === 'next') this.toggleRun();
+      else if (action === 'hold') this.holdCountdown();
       else if (action === 'start') {
         const ids = [...document.querySelectorAll('#tour-card [data-player]')].filter((x) => x.checked).map((x) => Number(x.dataset.player));
         $('#arena-type').value = $('#tour-arena').value;
-        if (this.startTournament(ids, Number($('#tour-rounds').value))) this.showTournament(false);
+        if (this.startTournament(ids, Number($('#tour-rounds').value), $('#tour-auto').checked)) this.showTournament(false);
       }
     }
 
@@ -1649,7 +1763,7 @@
     static cleanTour(t, entries) {
       const count = (n, max) => Number.isInteger(n) && n >= 1 && n <= max;
       if (!t || !count(t.rounds, 100) || !count(t.round, 1000) || entries.filter((e) => e.places).length < 2) return null;
-      return { rounds: t.rounds, round: t.round, scored: !!t.scored };
+      return { rounds: t.rounds, round: t.round, scored: !!t.scored, auto: !!t.auto };
     }
 
     /** Saved finishing places (null = sat out that round), or null for a robot that isn't in the tournament. */
@@ -1999,6 +2113,7 @@
           if (b) this.tournamentAction(b.dataset.tour);
         });
       }
+      $('#tournament').addEventListener('change', (ev) => { if (ev.target.id === 'tour-auto') this.setTourAuto(ev.target.checked); });
       $('#btn-help').onclick = () => this.showShortcuts(true);
       $('#shortcuts-close').onclick = () => this.showShortcuts(false);
       $('#shortcuts').addEventListener('click', (ev) => { if (ev.target.id === 'shortcuts') this.showShortcuts(false); });
@@ -2145,7 +2260,7 @@
         else if (ev.key === 'Escape' && this.arenaFull) { this.setArenaFull(false); }
         // Single keys only without Ctrl/Alt/⌘: Ctrl+R is the browser's reload, not Reset.
         else if (inField || ev.ctrlKey || ev.metaKey || ev.altKey) { /* not a shortcut */ }
-        else if (ev.key === ' ') { ev.preventDefault(); this.toggleRun(); }
+        else if (ev.key === ' ') { ev.preventDefault(); if (this.tourWait != null) this.holdCountdown(); else this.toggleRun(); }
         else if (ev.key === '.') { this.stepOnce(); }
         else if (ev.key.toLowerCase() === 'f') { this.setArenaFull(!this.arenaFull); }
         else if (ev.key.toLowerCase() === 'm' && this.arenaFull) { this.setMusicOn(!this.musicOn); }

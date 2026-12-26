@@ -763,6 +763,7 @@ function tourApp(rounds = 2) {
   for (const n of ['A', 'B', 'C']) app.entries.push(app.makeEntry(n + '.asm', n + '\nWAIT'));
   app.startTournament([1, 2, 3], rounds);
   app.finish = (order) => {
+    app.tourIntro = null; // the fight has begun
     for (const r of app.world.robots) { r.alive = false; r.diedTick = 100 - order.indexOf(r.entryId); }
     app.world.over = true;
     app.checkRoundResult();
@@ -785,7 +786,7 @@ test('tournament: rounds are scored once, get new seeds, and end with a winner',
   assert.strictEqual(app.tour.round, 2);
   assert.notStrictEqual(app.world, world);
   assert.match(String(els['#seed'].value), /^\d+$/, 'new seed');
-  assert.ok(!app.running, 'the next round waits for Start');
+  assert.ok(!app.running, 'the robots hold still first');
   app.finish([2, 3, 1]);
   assert.strictEqual(totals(app), 'B6 A3 C3');
   assert.ok(app.tourFinished);
@@ -831,7 +832,7 @@ test('tournament: scores survive a reload, and a damaged save is dropped', () =>
   app.finish([3, 1, 2]);
   const saved = JSON.parse(store.get('battlebots.roster.v1'));
   const entries = saved.entries.map((e) => ({ places: App.cleanPlaces(e.places) }));
-  assert.deepStrictEqual({ ...App.cleanTour(saved.tour, entries) }, { rounds: 3, round: 1, scored: true });
+  assert.deepStrictEqual({ ...App.cleanTour(saved.tour, entries) }, { rounds: 3, round: 1, scored: true, auto: false });
   assert.deepStrictEqual(entries.map((e) => [...e.places]), [[2], [3], [1]]);
   for (const bad of [null, {}, { rounds: 'x', round: 1 }, { rounds: 3, round: 0 }]) assert.strictEqual(App.cleanTour(bad, entries), null);
   assert.strictEqual(App.cleanTour(saved.tour, entries.slice(0, 1)), null, 'needs two robots');
@@ -859,6 +860,107 @@ test('tournament: Random is the default arena, and the scoreboard shows the roun
   app.finish([1, 2, 3]);
   assert.ok(app.tourBoardHtml().includes('Open arena, seed ' + app.world.seed));
   assert.strictEqual(String(app.world.seed), els['#seed'].value);
+});
+
+/** Pass ms of frames, 100 ms at a time, as the main loop does. */
+const wait = (app, ms) => { for (let t = 0; t < ms; t += 100) app.tickTournament(100); };
+const closeDialogs = () => { els['#tournament'] = fakeEl({ hidden: true }); els['#shortcuts'] = fakeEl({ hidden: true }); };
+
+test('tournament: Next round starts the fight by itself after a short hold, which Pause cancels', () => {
+  const app = tourApp(3);
+  closeDialogs();
+  wait(app, 20000);
+  assert.ok(!app.running, 'round 1 waits for Start');
+  app.finish([1, 2, 3]);
+  wait(app, 20000);
+  assert.strictEqual(app.tour.round, 1, 'without auto, the scoreboard waits for a click');
+  app.toggleRun();
+  wait(app, 1500);
+  assert.ok(!app.running, 'holding');
+  wait(app, 1000);
+  assert.ok(app.running, 'fighting');
+  app.finish([1, 2, 3]);
+  app.toggleRun();
+  app.toggleRun(); // Pause during the hold
+  wait(app, 20000);
+  assert.ok(!app.running);
+  assert.match(app.tourRunLabel(), /Start round 3/);
+  app.toggleRun();
+  assert.ok(app.running, 'Start still works');
+});
+
+test('tournament on automatic: counts down, can be paused, waits for dialogs, tiebreaks and the end', () => {
+  const app = tourApp(3);
+  closeDialogs();
+  app.setTourAuto(true);
+  app.finish([1, 2, 3]);
+  assert.match(app.tourRunLabel(), /Next round \(10\)/);
+  els['#tournament'].hidden = false;
+  wait(app, 20000);
+  assert.strictEqual(app.tour.round, 1, 'waits while a dialog is open');
+  els['#tournament'].hidden = true;
+  wait(app, 14000);
+  assert.strictEqual(app.tour.round, 2);
+  assert.ok(app.running);
+  app.finish([2, 1, 3]);
+  app.holdCountdown();
+  wait(app, 20000);
+  assert.strictEqual(app.tour.round, 2, 'paused');
+  app.toggleRun();
+  wait(app, 2100);
+  app.finish([3, 1, 2]); // A 3+2+2, B 2+3+1, C 1+1+3
+  assert.ok(app.tourFinished);
+  wait(app, 20000);
+  assert.strictEqual(app.tour.round, 3, 'stops at the end');
+
+  const tied = tourApp(3);
+  closeDialogs();
+  tied.setTourAuto(true);
+  tied.tour.round = 2; // two rounds played level, then a dead heat
+  tied.nextRound();
+  tied.finish([1, 2, 3]);
+  tied.entries[0].places = [1]; tied.entries[1].places = [1];
+  tied.startCountdown();
+  wait(tied, 20000);
+  assert.strictEqual(tied.tour.round, 3, 'a tiebreak waits for a click');
+});
+
+test('music: songs shuffle without early repeats, exist on disk, and a missing one is skipped', () => {
+  for (let run = 0; run < 50; run++) {
+    const app = fakeApp(), heard = Array.from({ length: 15 }, () => app.nextSong());
+    for (let k = 0; k < 15; k += 5) assert.strictEqual(new Set(heard.slice(k, k + 5)).size, 5, 'each plays once per shuffle');
+    heard.forEach((s, i) => assert.notStrictEqual(s, heard[i - 1], 'never twice in a row'));
+  }
+  const app = fakeApp();
+  app.nextSong();
+  for (const s of app.songs) assert.ok(fs.existsSync(path.join(__dirname, '..', s)), s);
+  const gone = app.songs[0];
+  app.songs = app.songs.slice(1);
+  for (let i = 0; i < 20; i++) assert.notStrictEqual(app.nextSong(), gone);
+  app.songs = app.songs.slice(0, 1);
+  assert.strictEqual(app.nextSong(), app.songs[0]);
+  assert.strictEqual(app.nextSong(), app.songs[0], 'a single song just repeats');
+});
+
+test('music: a tournament saves Battle Theme A for the last round and tiebreaks', () => {
+  const FINAL = 'audio/battle-theme-a.mp3', app = fakeApp();
+  app.tour = { rounds: 3, round: 1, scored: false };
+  for (let i = 0; i < 40; i++) assert.notStrictEqual(app.nextSong(), FINAL, 'not before the final');
+  app.tour.round = 3;
+  assert.ok(app.wrongSong(), 'music switched back on in the final changes song');
+  assert.strictEqual(app.nextSong(), FINAL);
+  assert.strictEqual(app.nextSong(), FINAL, 'repeats if the round outlasts it');
+  app.tour.round = 4;
+  assert.ok(app.finalSongDue(), 'tiebreak');
+  app.tour = { rounds: 3, round: 1, scored: false };
+  assert.ok(app.wrongSong(), 'a new tournament does not open with it');
+  app.tour = null;
+  assert.ok(!app.wrongSong());
+  assert.ok(Array.from({ length: 5 }, () => app.nextSong()).includes(FINAL), 'normal matches play all five');
+  app.tour = { rounds: 3, round: 3, scored: false };
+  app.songs = app.songs.filter((s) => s !== FINAL);
+  assert.notStrictEqual(app.nextSong(), FINAL, 'a missing file falls back to the others');
+  assert.ok(!app.wrongSong());
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

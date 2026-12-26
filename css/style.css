@@ -511,6 +511,11 @@ body.arena-full .tour-board { font-size: clamp(16px, 2.2vh, 26px); }
 body.arena-full .tour-board .panel { width: min(900px, 80vw); }
 body.arena-full .tour-board h2 { font-size: 1.7em; }
 body.arena-full .tour-board th { font-size: .8em; }
+/* "Round 4 of 10" while the robots hold still; low and see-through, so it hides nobody for long. */
+.tour-intro { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.tour-intro b { padding: .2em .7em; font-size: clamp(22px, 5vh, 56px); background: rgba(16, 19, 26, .7); border-radius: 12px; }
+.tour-auto { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+.tour-auto small { display: block; color: var(--muted); }
 /* Points so far, beside the arena in full screen. */
 .tour-strip { display: none; }
 body.arena-full .tour-strip {
