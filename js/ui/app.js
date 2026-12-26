@@ -32,6 +32,7 @@
   const FONT_SIZES = [11, 13, 15, 17, 20, 24]; // code text sizes, px
   // Full screen soundtrack, played in random order. All CC0 from OpenGameArt, credited in the README.
   const SONGS = ['futilitybelt', 'battle-theme-a', 'the-rush', 'chiptune-level-1', 'determined-pursuit'].map((name) => `audio/${name}.mp3`);
+  const MUSIC_VOLUME = 0.3; // 0 to 1: under the voices in the room, and the computer's own volume can raise it
   const FINAL_SONG = 'audio/determined-pursuit.mp3'; // a tournament saves this one for its last round
   const CHAMPION_SONG = 'audio/triumphant.mp3';     // only for the tournament winner
   const ALL_SONGS = [...SONGS, CHAMPION_SONG];
@@ -1315,7 +1316,7 @@
       const audio = this.music;
       if (!audio) return;
       clearInterval(this.musicFade);
-      const target = want && !this.songChanging ? 0.5 : 0;
+      const target = want && !this.songChanging ? MUSIC_VOLUME : 0;
       // Music that was off comes back with a song that fits the round.
       if (want && audio.paused && this.wrongSong()) audio.src = this.nextSong() || this.song;
       if (want && audio.paused) audio.play().catch(() => { /* blocked until the next click; harmless */ });
@@ -1323,8 +1324,8 @@
       // audio.volume: iPhones and iPads ignore volume changes (it always reads 1), and a fade
       // waiting for it would never finish or pause.
       this.musicFade = setInterval(() => {
-        const step = Math.sign(target - this.musicLevel) * 0.05;
-        this.musicLevel = Math.abs(target - this.musicLevel) <= 0.05 ? target : this.musicLevel + step;
+        const step = MUSIC_VOLUME / 10;
+        this.musicLevel = Math.abs(target - this.musicLevel) <= step ? target : this.musicLevel + Math.sign(target - this.musicLevel) * step;
         try { audio.volume = this.musicLevel; } catch (_) { /* read-only on some devices */ }
         if (this.musicLevel === target) {
           clearInterval(this.musicFade);
@@ -1332,7 +1333,7 @@
             this.songChanging = false;
             audio.pause();
             audio.src = this.nextSong() || this.song;
-            if (want && this.song === CHAMPION_SONG) this.musicLevel = 0.5; // no fade in: its opening notes are the point
+            if (want && this.song === CHAMPION_SONG) this.musicLevel = MUSIC_VOLUME; // no fade in: its opening notes are the point
             this.updateMusic();
           } else if (!want) audio.pause();
         }
