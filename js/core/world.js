@@ -57,7 +57,7 @@
   // of the walls, so the free space a robot can drive through stays connected.
   const GEN = {
     GAP: 44,             // min clearance between obstacles, and to the walls
-    THICKNESS: 20,       // bars are this thick (bullets can't skip through)
+    THICKNESS: 20,       // bars are this thick (projectiles can't skip through)
     MAX_COVERAGE: 0.11,  // max fraction of the arena covered
     ATTEMPTS: 400,
   };
@@ -109,7 +109,7 @@
 
   /*
    * Mud: drivable patches that cap speed at MUD_MAX_SPEED while a robot's
-   * centre is inside. Bullets, SCAN and RADAR pass over it. Patches come in
+   * centre is inside. Projectiles, SCAN and RADAR pass over it. Patches come in
    * pairs mirrored through the centre, like obstacles, so neither side is favoured.
    */
   const DEFAULT_MUD = [
@@ -635,15 +635,15 @@
         shot: r.appearance.shot, // looks only, kept from when it was fired
         x: r.x + dx * muzzle, y: r.y + dy * muzzle,
         px: r.x, py: r.y, fresh: true, // moveProjectiles checks walls from the centre
-        vx: dx * C.BULLET_SPEED, vy: dy * C.BULLET_SPEED,
+        vx: dx * C.PROJECTILE_SPEED, vy: dy * C.PROJECTILE_SPEED,
       });
       // The renderer drains events after several ticks, so they carry the state at the time of the shot.
       this.emit({ type: 'fire', x: r.x + dx * muzzle, y: r.y + dy * muzzle, robot: r.id, rx: r.x, ry: r.y, angle: r.turret });
     }
 
     moveProjectiles() {
-      // Each tick a bullet sweeps a straight segment, so it can't skip a wall corner between samples.
-      // A new bullet's segment starts at its robot's centre: the muzzle sits 4 units past the body, and a
+      // Each tick a projectile sweeps a straight segment, so it can't skip a wall corner between samples.
+      // A new projectile's segment starts at its robot's centre: the muzzle sits 4 units past the body, and a
       // wall or corner in that gap stops the shot. Enemies are only hit from the muzzle on, as before.
       const R = C.ROBOT_RADIUS;
       const survivors = [];
@@ -680,7 +680,7 @@
         if (hit) {
           p.x = ox + dx * hitAt; p.y = oy + dy * hitAt;
           shooter.stats.hits++;
-          this.damage(hit, C.BULLET_DAMAGE, shooter, 'shot');
+          this.damage(hit, C.PROJECTILE_DAMAGE, shooter, 'shot');
           this.emit({ type: 'hit', x: p.x, y: p.y, color: hit.color, robot: hit.id, rx: hit.x, ry: hit.y, heading: hit.heading });
         } else if (wallAt <= reach) {
           p.x = ox + dx * wallAt; p.y = oy + dy * wallAt;

@@ -165,7 +165,7 @@
         }
         case 'RADAR': {
           const found = sense('THREAT_DIST');
-          return { note: found < 0 ? 'no bullets coming' : `bullet at ${found}`, found };
+          return { note: found < 0 ? 'no projectiles coming' : `projectile at ${found}`, found };
         }
         case 'FIRE': {
           const cooldown = this.io.sense ? sense('COOLDOWN') : 0;

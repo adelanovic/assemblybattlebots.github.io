@@ -3,6 +3,7 @@
  *   completions(text, caret)  what autocomplete offers at the caret
  *   toggleComments(text, from, to)  Ctrl+/ on the lines touched by a selection
  *   wordContext(text, row, index)  what a hovered word means where it is written
+ *   stripLineNumbers(text)  pasted code without the line numbers a PDF or web page printed beside it
  *   headerEnd(text), deadAfter(text, row)  where the Insert menu may put code, and whether it can run there
  */
 (function (BB) {
@@ -185,6 +186,29 @@
     return { text: text.slice(0, lineStart) + out + text.slice(lineEnd), from: lineStart, to: lineStart + out.length };
   }
 
+  /**
+   * Code copied from the student guide (a PDF) brings its printed line numbers along, either in front
+   * of the code ("1 Saver") or on lines of their own ("1", "Spinner", "2", "main:"). Returns the text
+   * without them. No line of a program starts with a number, but a name may ("3 Amigos"), so this only
+   * acts on 3 or more numbers that count up one by one (starting again at 1 for a second listing).
+   */
+  function stripLineNumbers(text) {
+    const lines = text.replace(/\r\n?/g, '\n').split('\n');
+    const parts = lines.map((l) => /^\s*(\d+)(?:[ \t\u00A0](.*))?$/.exec(l));
+    const nums = parts.filter(Boolean).map((m) => Number(m[1]));
+    if (nums.length < 3 || !parts[lines.findIndex((l) => l.trim())]) return text;
+    if (nums.some((n, i) => i > 0 && n !== nums[i - 1] + 1 && n !== 1)) return text;
+    const out = [];
+    lines.forEach((l, i) => {
+      const m = parts[i];
+      if (!m) out.push(l);
+      else if (m[2] && m[2].trim()) out.push(m[2]);
+      // A number on its own: its code is on the next line, or it numbers a blank line.
+      else if (i + 1 < lines.length && parts[i + 1]) out.push('');
+    });
+    return out.join('\n');
+  }
+
   /** Code part of a line: no comment, trimmed. */
   const codeOf = (line) => (line || '').replace(/[;#].*$/, '').trim();
   const LABELS_RE = /^([A-Za-z_]\w*\s*:\s*)+/;
@@ -221,5 +245,5 @@
     return null;
   }
 
-  BB.assist = { completions, toggleComments, indentLines, namesIn, wordContext, headerEnd, deadAfter };
+  BB.assist = { completions, toggleComments, indentLines, namesIn, wordContext, stripLineNumbers, headerEnd, deadAfter };
 })(globalThis.BB = globalThis.BB || {});

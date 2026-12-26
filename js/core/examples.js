@@ -16,7 +16,7 @@
 .shot laser
 ; STRATEGY: turret sniper.
 ; Holds its ground, sweeps the turret with a narrow scan, leads moving
-; targets (predicts where they will be when the bullet arrives) and
+; targets (predicts where they will be when the projectile arrives) and
 ; sidesteps any projectile that gets close.
 ;
 ; Memory: [0] = tick until which the current dodge continues
@@ -68,8 +68,8 @@ done:
     JMP  main
 
 ; ------------------------------------------------------------------
-; lead_aim: R6 = angle to where the scanned enemy will be when a bullet
-; fired now reaches it.  lead = velocity * distance / BULLET_SPEED(10)
+; lead_aim: R6 = angle to where the scanned enemy will be when a projectile
+; fired now reaches it.  lead = velocity * distance / PROJECTILE_SPEED(10)
 lead_aim:
     GET  R0, SCAN_DIST
     GET  R1, SCAN_HEADING
@@ -77,7 +77,7 @@ lead_aim:
     MUL  R2, R0            ; speed * distance
     COS  R3, R1
     MUL  R3, R2
-    DIV  R3, 10000         ; / 1000 (COS scale) / 10 (bullet speed)
+    DIV  R3, 10000         ; / 1000 (COS scale) / 10 (projectile speed)
     SIN  R4, R1
     MUL  R4, R2
     DIV  R4, 10000
@@ -566,7 +566,7 @@ sweep:
   BB.NEW_ROBOT_TEMPLATE = NEW_ROBOT_TEMPLATE;
 
   BB.EXAMPLES = [
-    { file: 'sentinel.asm', source: SENTINEL, blurb: 'Stationary sniper: leads targets, sidesteps bullets.' },
+    { file: 'sentinel.asm', source: SENTINEL, blurb: 'Stationary sniper: leads targets, sidesteps projectiles.' },
     { file: 'hunter.asm', source: HUNTER, blurb: 'Aggressive chaser: charges and fires point-blank.' },
     { file: 'dodger.asm', source: DODGER, blurb: 'Evasive skirmisher: keeps moving, dodges everything.' },
     { file: 'orbiter.asm', source: ORBITER, blurb: 'Circle-strafer: orbits its target while firing.' },

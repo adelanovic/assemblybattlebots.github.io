@@ -445,6 +445,7 @@
     const unknownInstruction = (st) => {
       if (colonless(st)) return `"${st.word}" is used as a label, so it needs a colon at the end: write "${st.word}:".`;
       if (/^(\/\/|\/\*|--)/.test(st.word)) return `"${st.word}" doesn't start a comment here. Comments start with ; or #, like "; ${st.text.replace(/^(\/\/|\/\*|--)\s*/, '')}".`;
+      if (/^\d+$/.test(st.op)) return `"${quote(st.op)}" looks like a line number. The editor numbers the lines for you, so delete it and keep only the code after it.`;
       const base = `Unknown instruction "${quote(st.op)}".`;
       const assign = /^([+\-*/]?)=\s*(.*)$/.exec(st.argText.trim()); // "R0 = 5", "x += 1"
       if (assign) {

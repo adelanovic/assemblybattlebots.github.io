@@ -40,7 +40,7 @@ node tools/balance.js 20 --out docs/balance-results.json  # compare arenas, bot 
 | **Arena** | **Classic** is the fixed default layout, with four mud patches. **Random** generates a mirrored layout of obstacles and mud from the seed, so 🎲 gives a new map and the same seed always gives the same map. **Open** has no obstacles or mud, which is useful for testing aim and dodging. |
 | **Speed** | 0.1× to 60× (6 to 3600 ticks per second). |
 | **Scans** | Show or hide each robot's scan cone. |
-| **Highlight mine** | The selected robot's bullets get a white ring and everyone else's are drawn fainter, so you can follow your own shots. On by default. |
+| **Highlight mine** | The selected robot's projectiles get a white ring and everyone else's are drawn fainter, so you can follow your own shots. On by default. |
 | **Calm effects** | Fewer sparks, casings and smoke so a match is easier to follow. On by default in Simple view or when the computer asks for reduced motion; ticking or unticking it by hand sticks. |
 | **Full screen** (`F`) | Show a match on the whole screen, for a competition or a projector, with Start/Pause, Reset, 🎲 Random seed, 🔊 Music (`M`) and Exit in the corner. Music (five songs in random order, with a new one each tournament round and "Battle Theme A" saved for the final round) only plays in full screen, starts off (press 🔊 Music or `M` to turn it on), and the on/off choice is remembered. No robot is singled out: the selection ring and Highlight mine are off. `Esc` leaves, and so does pressing Start with code errors. Not available in missions. If the browser doesn't allow full screen, the arena fills the window instead. |
 | **🏆 Tournament** | Several free-for-all rounds with the same robots, scored automatically. See [Running a tournament](#running-a-tournament). |
@@ -53,6 +53,7 @@ node tools/balance.js 20 --out docs/balance-results.json  # compare arenas, bot 
 | **Reference** tab | Every instruction, sensor and rule. Search as you type, or jump to a section. In the editor, a tooltip's **More in Reference →** link opens the matching entry. |
 | **Autocomplete** | While typing, suggestions appear for what fits where the cursor is: instructions at the start of a line, sensors after `GET R0,`, your own labels after a jump or `CALL`, and registers or constants elsewhere. ↑ ↓ to choose, Enter or Tab to use, Esc to close. |
 | **Ctrl+/** | Comment the selected lines out, or back in (the name line is never touched). Handy for experiments. |
+| **Paste** | Code copied from the student guide pastes without its printed line numbers. |
 | **Divider** | Drag the line between the arena and the code panel to resize them (arrow keys work too; double-click to reset). Your layout is remembered. |
 | **?** | Keyboard shortcuts: press **?** or click the **?** button. |
 | **💾 Save .asm** (Ctrl+S) | Download the editor contents as a `.asm` file. |
@@ -155,9 +156,9 @@ main:
 | `.badge` | `star`, `bolt`, `heart`, `crown`, `paw`, `shield`, or a number from 1 to 99 | `none` |
 | `.trail` | `smoke`, `sparks`, `bubbles`, `rainbow` | `none` |
 | `.boom` | `fire`, `confetti`, `pixels`, `fireworks` (how it explodes when destroyed) | `fire` |
-| `.shot` | `shell`, `laser`, `plasma`, `rocket`, `star` (how its bullets look) | `shell` |
+| `.shot` | `shell`, `laser`, `plasma`, `rocket`, `star` (how its projectiles look) | `shell` |
 
-These are cosmetic: every bot keeps the same collision radius, movement, bullet origin and firing stats. Twin turrets still fire one shot. The badge also appears next to the robot's name, where it's readable during a match. If two robots choose the same `.color`, your own robots pick before the unchanged example robots; otherwise the first in the roster keeps it. The other robot gets the next free color, and the match log says so. Changing `.color` during a match takes the color only if no other robot chose it. Team matches keep team colors. Each setting may appear once; comments and blank lines are allowed between them. Omitted settings retain the default tank appearance. Appearance is saved in the robot source and updates when you press **Apply**.
+These are cosmetic: every bot keeps the same collision radius, movement, projectile origin and firing stats. Twin turrets still fire one shot. The badge also appears next to the robot's name, where it's readable during a match. If two robots choose the same `.color`, your own robots pick before the unchanged example robots; otherwise the first in the roster keeps it. The other robot gets the next free color, and the match log says so. Changing `.color` during a match takes the color only if no other robot chose it. Team matches keep team colors. Each setting may appear once; comments and blank lines are allowed between them. Omitted settings retain the default tank appearance. Appearance is saved in the robot source and updates when you press **Apply**.
 
 ```asm
 Sniper Sam
@@ -196,7 +197,7 @@ There is no "dodge" instruction. Robots dodge by calling `RADAR` to find an inco
 
 | Robot | Appearance | Strategy |
 |---|---|---|
-| **Sentinel** | Hexagon, tracks, standard turret | Stationary sniper. Narrow sweeping scan, leads moving targets, sidesteps bullets (and reverses when that needs less turning). |
+| **Sentinel** | Hexagon, tracks, standard turret | Stationary sniper. Narrow sweeping scan, leads moving targets, sidesteps projectiles (and reverses when that needs less turning). |
 | **Hunter** | Wedge, wheels, twin turret | Aggressive chaser. Wide scan, charges straight at the enemy, fires when lined up, never dodges. |
 | **Dodger** | Circle, wheels, short turret | Evasive skirmisher. Always moving, bounces off walls, swerves away from every projectile, independent turret. |
 | **Orbiter** | Tank, hover, standard turret | Circle-strafer. Locks on, orbits at about 200 units while firing, flips direction near walls. |
@@ -206,25 +207,25 @@ There is no "dodge" instruction. Robots dodge by calling `RADAR` to find an inco
 
 ## Rules of the arena
 
-- 800×600 arena. Rectangular obstacles block movement, bullets and scans.
+- 800×600 arena. Rectangular obstacles block movement, projectiles and scans.
 - Arena layouts:
   - **Classic:** five fixed obstacles.
   - **Open:** none.
   - **Random:** 4 to 9 obstacles generated from the seed, with these guarantees:
     - **Fair:** every obstacle has a twin mirrored through the arena center.
     - **Passable:** obstacles keep a 44-unit gap from each other and the walls, wider than a robot, so every open area can be reached.
-    - **Solid:** obstacles are at least 20 units thick, so bullets can't pass through.
+    - **Solid:** obstacles are at least 20 units thick, so projectiles can't pass through.
     - **Open enough:** obstacles cover at most 11% of the arena.
 - Each tick, every living robot gets **the same 50-cycle budget** (SCAN and RADAR cost 3, everything else costs 1). The order robots run in rotates every tick, and the world is frozen while programs run, so order gives no advantage.
 - Movement is physical. Speed is −3 to 5, acceleration 0.5 per tick, the body turns up to 8° per tick and the turret up to 20° per tick.
-- Bullets travel 10 units per tick and deal 10 damage, with a 15-tick cooldown between shots.
+- Projectiles travel 10 units per tick and deal 10 damage, with a 15-tick cooldown between shots.
 - **Collisions:** touching a wall or obstacle *at any angle* stops the robot (its speed drops to 0) and deals speed ÷ 2 damage, rounded down. So a contact at speed 1 is free, and at full speed it costs 2. Sliding along a wall at a slight angle counts as a contact every tick. Ramming another robot deals 1 damage to both when they close in at more than 1 unit per tick.
 - A robot at 0 HP is destroyed. **The last robot standing wins.** After 6000 ticks, the highest health wins, and a tie is a draw. A single robot runs in practice mode with no victory check.
 
 ### Team matches (2v2 and 3v3)
 
-- **No friendly fire:** bullets pass through teammates, and teammates can't damage each other by ramming (they still bump).
-- **Teammates are invisible to sensors:** `SCAN` skips them, `RADAR` ignores their bullets, and `ENEMIES` counts opponents only. The `ALLIES` sensor gives the number of living teammates. Any free-for-all robot works in a team unchanged.
+- **No friendly fire:** projectiles pass through teammates, and teammates can't damage each other by ramming (they still bump).
+- **Teammates are invisible to sensors:** `SCAN` skips them, `RADAR` ignores their projectiles, and `ENEMIES` counts opponents only. The `ALLIES` sensor gives the number of living teammates. Any free-for-all robot works in a team unchanged.
 - **Fair spawns:** team A starts in the left half. Each team B robot starts at the mirror image of its team A counterpart, through the arena center, facing the mirrored direction. All three arena layouts are point-symmetric, so both teams get identical terrain.
 - **Victory:** the last team with a robot alive wins. At the time limit, the team with the most total health wins.
 - Team A is drawn in warm colors and team B in cool colors, with an "A ·" or "B ·" before each robot's name.
@@ -237,9 +238,9 @@ Out-of-range values are clamped, so `SPEED 100` gives 5 and `SCAN 500` gives 90.
 |---|---|
 | Speed | −3 to 5 units/tick, acceleration 0.5/tick; capped at 2 either way while your center is in mud |
 | Turning | body 8°/tick, turret 20°/tick |
-| Firing | 1 shot per 15 ticks; bullets: speed 10, damage 10 |
+| Firing | 1 shot per 15 ticks; projectiles: speed 10, damage 10 |
 | Health | 100, no healing |
-| Scan / radar | scan cone 1° to 90°, reach 2400 / √width (90° reaches 252 units, 16° reaches 600), blocked by obstacles; radar 250 units, nearest bullet only |
+| Scan / radar | scan cone 1° to 90°, reach 2400 / √width (90° reaches 252 units, 16° reaches 600), blocked by obstacles; radar 250 units, nearest projectile only |
 | CPU | 50 cycles per tick, 8 registers, 256 memory words, 64 stack entries, 32-bit integers that wrap around |
 | Robot name | 24 characters |
 | Match length | 6000 ticks |

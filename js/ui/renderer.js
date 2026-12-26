@@ -30,7 +30,7 @@
       this.canvas = canvas;
       this.ctx = canvas.getContext('2d');
       this.showScans = true;
-      this.focus = false;  // selected robot's bullets stand out, others fainter (set by the app)
+      this.focus = false;  // selected robot's projectiles stand out, others fainter (set by the app)
       this.calm = false;   // fewer casings, sparks and smoke, so a match is easier to follow
       this.particles = [];
       this.robotFx = new Map();   // robot id -> { flash, muzzle } frame counters
@@ -308,9 +308,9 @@
       this.drawCasings(ctx, ticks);
       for (const r of world.robots) if (!r.alive) this.drawWreck(ctx, r);
       if (this.showScans) for (const r of world.robots) if (r.alive) this.drawScan(ctx, r, world.tick);
-      // Focus only when the selected robot is in this match; otherwise every bullet looks the same.
+      // Focus only when the selected robot is in this match; otherwise every projectile looks the same.
       const focusId = this.focus && world.robots.some((r) => r.entryId === selectedEntryId) ? selectedEntryId : null;
-      for (const p of world.projectiles) this.drawFocusedProjectile(ctx, p, ticks > 0, this.bulletFocus(world, p, focusId));
+      for (const p of world.projectiles) this.drawFocusedProjectile(ctx, p, ticks > 0, this.projectileFocus(world, p, focusId));
       for (const r of world.robots) if (r.alive) this.drawRobot(ctx, r, r.entryId === selectedEntryId, now);
       this.drawFireLight(ctx, world, now);
       if (ticks > 0) this.emitAmbientSmoke(world); // no new smoke while paused
@@ -1035,14 +1035,14 @@
       }
     }
 
-    /** 'mine' for the focused robot's bullets, 'other' for everyone else's, null when nothing is focused. */
-    bulletFocus(world, p, focusId) {
+    /** 'mine' for the focused robot's projectiles, 'other' for everyone else's, null when nothing is focused. */
+    projectileFocus(world, p, focusId) {
       if (focusId == null) return null;
       const owner = world.robots[p.owner];
       return owner && owner.entryId === focusId ? 'mine' : 'other';
     }
 
-    /** Focus mode: a ring marks the selected robot's bullets; other bullets are drawn fainter (but still visible). */
+    /** Focus mode: a ring marks the selected robot's projectiles; other projectiles are drawn fainter (but still visible). */
     drawFocusedProjectile(ctx, p, moving, focus) {
       if (focus === 'mine') {
         ctx.strokeStyle = 'rgba(255,255,255,0.8)';
@@ -1056,7 +1056,7 @@
     }
 
     /**
-     * A bullet in its owner's `.shot` style (looks only: every style flies and hits the same).
+     * A projectile in its owner's `.shot` style (looks only: every style flies and hits the same).
      * The default `shell` is a hot shell with a team-coloured tracer streak, trailing thin smoke.
      */
     drawProjectile(ctx, p, moving = true) {

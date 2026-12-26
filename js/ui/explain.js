@@ -53,7 +53,7 @@
     AIM: 'Point the turret at an exact direction: 0 = right, 90 = down, 180 = left, 270 = up.',
     FIRE: 'Fire, if the turret is ready. After firing it needs 15 ticks to reload.',
     SCAN: 'Look for the nearest enemy in a cone around the turret, like a flashlight. Narrow cones see farther. If nothing is found, SCAN_DIST is -1.',
-    RADAR: 'Look for a bullet flying at you (within 250 units).',
+    RADAR: 'Look for a projectile flying at you (within 250 units).',
   };
 
   const SENSORS = {
@@ -70,11 +70,11 @@
     SCAN_Y: 'Where the enemy my SCAN found is, top to bottom.',
     SCAN_HEADING: 'Which way the enemy my SCAN found is driving.',
     SCAN_SPEED: 'How fast the enemy my SCAN found is going.',
-    THREAT_DIST: 'How far away the bullet my RADAR found is. -1 means no danger.',
-    THREAT_ANGLE: 'Which way the bullet my RADAR found is.',
-    THREAT_HEADING: 'Which way the bullet my RADAR found is flying.',
+    THREAT_DIST: 'How far away the projectile my RADAR found is. -1 means no danger.',
+    THREAT_ANGLE: 'Which way the projectile my RADAR found is.',
+    THREAT_HEADING: 'Which way the projectile my RADAR found is flying.',
     FRONT: 'How far I can drive straight ahead before I hit something.',
-    LAST_HIT: 'Ticks since a bullet last hit me (-1 if never).',
+    LAST_HIT: 'Ticks since a projectile last hit me (-1 if never).',
     TICK: 'The match clock.',
     ENEMIES: 'How many enemies are still alive.',
     ARENA_W: 'How wide the arena is (800).',
@@ -172,7 +172,7 @@
         const [w, why] = clamped(t.value, 1, C.SCAN_MAX_WIDTH, 'the narrowest', 'the widest');
         return `Look in a ${w}° cone${why}: ${t.found < 0 ? 'nobody found' : `enemy ${t.found} away!`}`;
       }
-      case 'RADAR': return t.found < 0 ? 'No bullets coming' : `A bullet is coming, ${t.found} away!`;
+      case 'RADAR': return t.found < 0 ? 'No projectiles coming' : `A projectile is coming, ${t.found} away!`;
       case 'FIRE': return t.cooldown > 0 ? `Turret still reloading (${t.cooldown} more ticks)` : 'Fire!';
     }
     if (COND[t.op]) {

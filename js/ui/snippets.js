@@ -90,8 +90,8 @@ path_clear:`,
     },
     {
       id: 'dodge',
-      title: 'Dodge bullets',
-      code: `    RADAR                ; any bullets flying at you?
+      title: 'Dodge projectiles',
+      code: `    RADAR                ; any projectiles flying at you?
     GET  R0, THREAT_DIST ; -1 = no danger
     CMP  R0, -1
     JE   no_danger

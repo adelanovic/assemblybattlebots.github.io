@@ -511,7 +511,7 @@ test('third review: color priority, unique names, stealth, and colors past 13', 
   const crowd = new BB.World({ entries: Array.from({ length: 14 }, (_, i) => entry(`R${i}\nWAIT`, i)), arena: 'open' });
   assert.strictEqual(new Set(crowd.robots.slice(0, 13).map((r) => r.color)).size, 13);
   assert.strictEqual(crowd.robots[13].color, crowd.robots[0].color);
-  // Stealth: SCAN can't see it, but it still counts as an enemy and bullets still hit it.
+  // Stealth: SCAN can't see it, but it still counts as an enemy and projectiles still hit it.
   const st = placed([{ src: 'A\nl: WAIT\nJMP l', x: 200, y: 300 }, { x: 400, y: 300, health: 30 }]);
   st.robots[1].stealth = true;
   st.doScan(st.robots[0], 10);
@@ -519,7 +519,7 @@ test('third review: color priority, unique names, stealth, and colors past 13', 
   assert.strictEqual(sensor(st, st.robots[0], 'ENEMIES'), 1, 'still an enemy');
   st.projectiles.push({ id: 1, owner: 0, color: '#fff', shot: 'shell', x: 380, y: 300, px: 370, py: 300, vx: 10, vy: 0 });
   st.step();
-  assert.ok(st.robots[1].health < 30, 'a bullet still hits it');
+  assert.ok(st.robots[1].health < 30, 'a projectile still hits it');
 });
 test('third review: whole-number decimals, badge typos, and Coords needs a real shot', () => {
   const msg = (src) => BB.assemble(src).errors.map((e) => e.message).join(' ');
@@ -712,8 +712,8 @@ test('no friendly fire, and RADAR ignores teammates\' shots', () => {
   mate.vm.regs[1] = -1;
   for (let i = 0; i < 60; i++) w.step();
   assert.strictEqual(mate.health, BB.CONFIG.MAX_HEALTH, 'teammate took damage');
-  assert.strictEqual(mate.vm.regs[1], -1, 'teammate saw its own side\'s bullets on RADAR');
-  assert.ok(foe.health < BB.CONFIG.MAX_HEALTH, 'bullets should pass the teammate and hit the enemy');
+  assert.strictEqual(mate.vm.regs[1], -1, 'teammate saw its own side\'s projectiles on RADAR');
+  assert.ok(foe.health < BB.CONFIG.MAX_HEALTH, 'projectiles should pass the teammate and hit the enemy');
 });
 test('last team standing wins, even with a teammate down', () => {
   const ex = BB.EXAMPLES.map((e) => e.source);
@@ -1149,7 +1149,7 @@ test('trace facts let Simple view explain comparisons, jumps and sensor reads', 
     'Compare 80 with 30: 80 is greater than 30',
     '80 is not less than 30, so keep going',
     'Look in a 20° cone: enemy 230 away!',
-    'No bullets coming',
+    'No projectiles coming',
     'Turret still reloading (4 more ticks)',
     'Done for this tick',
   ]);
@@ -2080,7 +2080,7 @@ test('every decal, badge and trail draws with finite numbers, and trails only us
     for (let i = 0; i < 120; i++) renderer.drawParticles(context);
     assert.strictEqual(renderer.particles.length, 0, `${boom}: fades out`);
   }
-  // Every .shot style: bullets carry it from the moment they're fired, draw, and fly exactly the same.
+  // Every .shot style: projectiles carry it from the moment they're fired, draw, and fly exactly the same.
   const flights = BB.ISA.APPEARANCE.shot.choices.map((shot) => {
     const w = new BB.World({ entries: [compile(`A\n.shot ${shot}\nFIRE\nl: WAIT\nJMP l`, 0), compile('B\nl: WAIT\nJMP l', 1)], arena: 'open' });
     w.step();
@@ -2091,13 +2091,13 @@ test('every decal, badge and trail draws with finite numbers, and trails only us
     return w.projectiles.map((p) => [p.x, p.y, p.vx, p.vy]);
   });
   for (const f of flights) assert.deepStrictEqual(f, flights[0], 'same path whatever it looks like');
-  // Focus mode: the selected robot's bullets are 'mine', others 'other'; nothing focused if it isn't in the match.
+  // Focus mode: the selected robot's projectiles are 'mine', others 'other'; nothing focused if it isn't in the match.
   {
     const w = new BB.World({ entries: [compile('A\nFIRE\nl: WAIT\nJMP l', 10), compile('B\nFIRE\nl: WAIT\nJMP l', 11)], arena: 'open' });
     w.step();
     const [a, b] = w.projectiles;
-    assert.deepStrictEqual([renderer.bulletFocus(w, a, 10), renderer.bulletFocus(w, b, 10)], ['mine', 'other']);
-    assert.strictEqual(renderer.bulletFocus(w, a, null), null);
+    assert.deepStrictEqual([renderer.projectileFocus(w, a, 10), renderer.projectileFocus(w, b, 10)], ['mine', 'other']);
+    assert.strictEqual(renderer.projectileFocus(w, a, null), null);
     renderer.focus = true;
     renderer.drawFocusedProjectile(context, a, true, 'mine');
     renderer.drawFocusedProjectile(context, b, true, 'other');

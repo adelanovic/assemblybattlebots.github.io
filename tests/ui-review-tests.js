@@ -963,5 +963,53 @@ test('music: a tournament saves Battle Theme A for the last round and tiebreaks'
   assert.ok(!app.wrongSong());
 });
 
+test('pasting from the student guide drops its line numbers, in both ways a PDF copies them', () => {
+  const strip = BB.assist.stripLineNumbers;
+  const inFront = '1 Saver\r\n2 .def A 5\r\n3 main:\r\n4    MOV  R0, 3   ; my speed\r\n5 \r\n6    JMP  main\r\n';
+  assert.strictEqual(strip(inFront), 'Saver\n.def A 5\nmain:\n   MOV  R0, 3   ; my speed\n\n   JMP  main\n');
+  const alone = '1\nWanderer\n2\n.shape circle\n3\n4\nmain:\n5\n    WAIT\n6\n    JMP main';
+  assert.strictEqual(strip(alone), 'Wanderer\n.shape circle\n\nmain:\n    WAIT\n    JMP main');
+  assert.deepStrictEqual(asm(strip(alone)).errors, []);
+  assert.strictEqual(strip('7    SPEED 5\n8    WAIT\n9    JMP main'), '   SPEED 5\n   WAIT\n   JMP main', 'part of a listing');
+  assert.strictEqual(strip('1 A\n2 main:\n3 CALL d\n1 d:\n2 RET'), 'A\nmain:\nCALL d\nd:\nRET', 'a second listing');
+  // Left exactly alone: real code, names with numbers, and prose.
+  for (const s of ['3 Amigos\nmain:\n    WAIT', 'Bot\nMOV R0, 1\n', '', '5', '10\n20\n30', 'Bot\n1\n2\n3', '1 a\r\n2 b']) assert.strictEqual(strip(s), s);
+  for (const ex of BB.EXAMPLES) assert.strictEqual(strip(ex.source), ex.source);
+  assert.match(asm('Bot\n2 main:\nWAIT').errors[0].message, /looks like a line number/);
+});
+
+test('tournament: names and colors stay the same in a tiebreak, and a damaged save is ignored', () => {
+  const app = tourApp(2);
+  app.endTournament();
+  for (const e of app.entries) { e.source = e.draft = 'Bot\nWAIT'; e.compiled = asm(e.source); }
+  app.startTournament([1, 2, 3], 2);
+  const look = () => app.tourStandings().map((s) => [s.entry.id, s.name, s.color].join()).sort().join(' ');
+  const before = look();
+  assert.match(before, /Bot,.*Bot \(2\).*Bot \(3\)/);
+  app.finish([2, 3, 1]); app.toggleRun(); app.finish([3, 2, 1]); app.toggleRun(); // 2 and 3 tie
+  assert.deepStrictEqual(app.world.robots.map((r) => r.name), ['Bot (2)', 'Bot (3)']);
+  assert.strictEqual(look(), before);
+  const { look: saved } = JSON.parse(store.get('battlebots.roster.v1')).entries[1];
+  assert.deepStrictEqual({ ...App.cleanLook(saved) }, saved);
+  for (const bad of [null, {}, { name: 'x', color: 'red;}<b>' }, { name: 5, color: '#ff5c5c' }]) assert.strictEqual(App.cleanLook(bad), null);
+});
+
+test('an example saved with older comments is still an example; a renamed or repainted one is not', () => {
+  const app = fakeApp(), src = BB.EXAMPLES[0].source;
+  const is = (s) => app.isExample(app.makeEntry('a.asm', s));
+  assert.ok(is(src));
+  assert.ok(is(src.replace(/projectile/g, 'missile')), 'reworded comments');
+  assert.ok(!is(src.replace('Sentinel', 'Mine')));
+  assert.ok(!is(src.replace('.color green', '.color pink')));
+  assert.ok(!is(src.replace('SCAN 12', 'SCAN 14')));
+  assert.ok(!is('Broken\nMOVE 5'));
+});
+
+test('the app says "projectile" throughout, like the student guide', () => {
+  const root = path.join(__dirname, '..'), word = new RegExp('bul' + 'let', 'i');
+  const walk = (d) => fs.readdirSync(path.join(root, d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(d + '/' + e.name) : [d + '/' + e.name]));
+  for (const f of ['index.html', 'README.md', ...walk('js'), ...walk('examples'), 'docs/LANGUAGE.md']) assert.ok(!word.test(fs.readFileSync(path.join(root, f), 'utf8')), f);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

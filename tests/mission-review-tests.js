@@ -62,10 +62,10 @@ test('boss: sensible TURN + SPEED answers, and other ways of changing direction,
   for (const lines of [
     'SPEED 5\n    TURN 90', // the two lines in the other order
     'TURN 90\n    SPEED -3', // backward
-    'GET  R3, THREAT_ANGLE\n    ADD  R3, 90\n    HEAD R3\n    SPEED 5', // sideways to the bullet
+    'GET  R3, THREAT_ANGLE\n    ADD  R3, 90\n    HEAD R3\n    SPEED 5', // sideways to the projectile
     'RAND R3, 360\n    HEAD R3\n    SPEED 5', // a random new direction
   ]) assert.ok(play('boss', bossDodge(lines)).ok, lines);
-  // Stopping again when no bullet is coming is still dodging.
+  // Stopping again when no projectile is coming is still dodging.
   const calm = bossDodge('TURN 90\n    SPEED 5').replace('JE   dodge_done ', 'JE   calm      ')
     .replace('dodge_done:\n    RET', 'dodge_done:\n    RET\ncalm:\n    SPEED 0\n    RET');
   assert.notStrictEqual(calm, bossDodge('TURN 90\n    SPEED 5'));
@@ -237,7 +237,7 @@ test('every mission: official solution passes and starter fails, across seeds', 
   }
 });
 
-test('lead: bullets that hit are never counted as misses', () => {
+test('lead: projectiles that hit are never counted as misses', () => {
   for (let lead = 0; lead <= 30; lead++) {
     const w = playWorld('lead', M('lead').starter.replace('.def LEAD 0 ', '.def LEAD ' + lead + ' '));
     const { shots, hits } = w.robots[0].stats, { ahead = 0, behind = 0 } = w.mission.state;

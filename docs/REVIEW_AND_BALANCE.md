@@ -32,17 +32,17 @@ The 20-seed run completed **8400 matches** with **zero runtime faults**. Roster 
 | Driving through mud | Robot program | Mud caps speed at 2 either way while a robot's centre is inside. `GET R0, MUD` detects it. |
 | Playback speed, Step, scan cones | Toolbar | Presentation only; they never change the simulation. |
 
-Health, damage, fire cooldown, bullet speed, turn rates, acceleration, CPU budget, scan range, mud speed and match length have no UI controls. They are `CONFIG` values in `js/core/isa.js`. Random-map spacing, thickness and coverage are the `GEN` values in `js/core/world.js`.
+Health, damage, fire cooldown, projectile speed, turn rates, acceleration, CPU budget, scan range, mud speed and match length have no UI controls. They are `CONFIG` values in `js/core/isa.js`. Random-map spacing, thickness and coverage are the `GEN` values in `js/core/world.js`.
 
 ## Parameter interactions
 
 - **Aim tolerance shrinks with range.** A radius-16 target spans about 11.5° at 80 units, 4.6° at 200 and 3.1° at 300. Hunter's `ALIGN` 8 works up close but wastes shots farther out.
 - **Scan width now has a range cost.** A wide search cone only sees nearby robots, so a robot that searches wide and locks narrow (Orbiter, Sentinel) reaches farther than one that always scans wide (Hunter at 60° reaches 309; Stacker at 45° reaches 357).
-- **Dodging needs time and room.** At `DODGE_RANGE` 200 a speed-10 bullet arrives in about 20 ticks. A quarter turn at 8°/tick takes about 12 ticks and reaching speed 5 takes 10. Radar range caps detection at 250. Unnecessary dodges cause wall contacts and break targeting, and dodging into mud is slow.
+- **Dodging needs time and room.** At `DODGE_RANGE` 200 a speed-10 projectile arrives in about 20 ticks. A quarter turn at 8°/tick takes about 12 ticks and reaching speed 5 takes 10. Radar range caps detection at 250. Unnecessary dodges cause wall contacts and break targeting, and dodging into mud is slow.
 - **Mud punishes constant motion.** Robots that keep moving (Orbiter's circling, Dodger's evasion) cross mud often; robots that hold position (Sentinel) rarely do. This is why mud cuts Orbiter's wins most.
 - **Sweep rate saturates.** The turret turns at most 20°/tick, so a search step above 20 does not search faster. Hunter asks for 45; Sentinel asks for 9.
 - **The CPU budget changes timing unevenly.** Sentinel's lead and dodge paths run longer than 50 cycles and resume the next tick, so budget changes affect advanced robots more than short loops.
-- **Bullet speed is coupled to robot code.** Sentinel's lead calculation divides by 10000, which is the 1000 trig scale times bullet speed 10 (the two `DIV ..., 10000` lines in Sentinel, `js/core/examples.js`). Changing `BULLET_SPEED` without updating it miscalibrates its aim.
+- **Projectile speed is coupled to robot code.** Sentinel's lead calculation divides by 10000, which is the 1000 trig scale times projectile speed 10 (the two `DIV ..., 10000` lines in Sentinel, `js/core/examples.js`). Changing `PROJECTILE_SPEED` without updating it miscalibrates its aim.
 - **Avoid changing the geometry casually.** Map spacing, hull drawings, the Classic layout, mirrored spawns and spawn margins all assume the current radius and arena size.
 
 ## Results
@@ -116,8 +116,8 @@ Every robot program is unchanged; one `CONFIG` value changes at a time.
 | CPU budget 50 → 65 | 52 | 0 | 75 | 163 | 9 | 1 | 1761 |
 | Fire cooldown 15 → 10 | 52 | 1 | 67 | 168 | 11 | 1 | 1298 |
 | Fire cooldown 15 → 20 | 55 | 1 | 77 | 163 | 3 | 1 | 2122 |
-| Bullet speed 10 → 8 | 47 | 1 | 80 | 168 | 4 | 0 | 1841 |
-| Bullet speed 10 → 12 | 45 | 0 | 86 | 163 | 6 | 0 | 1662 |
+| Projectile speed 10 → 8 | 47 | 1 | 80 | 168 | 4 | 0 | 1841 |
+| Projectile speed 10 → 12 | 45 | 0 | 86 | 163 | 6 | 0 | 1662 |
 | Maximum forward speed 5 → 4 | 46 | 1 | 103 | 144 | 6 | 0 | 1831 |
 
 - **Mud is the strongest balance lever measured.** Removing the slowdown raises Orbiter from 139 to 174 wins; a cap of 1 lowers it to 115 and lifts Sentinel to 85.
@@ -138,6 +138,6 @@ None. One earlier item is now a deliberate choice:
 2. **Try Sentinel `SWEEP_STEP` 18 on a fresh seed range** (for example seeds 21–40) before adopting it.
 3. **Consider a mud-aware example robot.** None of the examples read the `MUD` sensor yet, and mud is the biggest single influence on results.
 4. **Keep testing on all three arenas.** Open reverses the Orbiter–Dodger order, so a single-arena result can mislead.
-5. **If rule controls are exposed in the UI,** start with fire cooldown, match length and mud speed, with documented bounds and a reset-to-default action, and include the full ruleset in replays and CLI output so seeds stay meaningful. Expose bullet speed only after interception code uses the selected value.
+5. **If rule controls are exposed in the UI,** start with fire cooldown, match length and mud speed, with documented bounds and a reset-to-default action, and include the full ruleset in replays and CLI output so seeds stay meaningful. Expose projectile speed only after interception code uses the selected value.
 
 No gameplay defaults or example programs were changed by this analysis.

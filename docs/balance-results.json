@@ -16,8 +16,8 @@
     "BODY_TURN_RATE": 8,
     "TURRET_TURN_RATE": 20,
     "FIRE_COOLDOWN": 15,
-    "BULLET_SPEED": 10,
-    "BULLET_DAMAGE": 10,
+    "PROJECTILE_SPEED": 10,
+    "PROJECTILE_DAMAGE": 10,
     "SCAN_MAX_WIDTH": 90,
     "SCAN_RANGE_FACTOR": 2400,
     "RADAR_RANGE": 250,
@@ -638,7 +638,7 @@
         "hitRate": 0.202
       }
     },
-    "BULLET_SPEED=8": {
+    "PROJECTILE_SPEED=8": {
       "classic": {
         "games": 100,
         "wins": {
@@ -685,7 +685,7 @@
         "hitRate": 0.206
       }
     },
-    "BULLET_SPEED=12": {
+    "PROJECTILE_SPEED=12": {
       "classic": {
         "games": 100,
         "wins": {

@@ -288,19 +288,19 @@ spin:
       title: 'Dodge!',
       teaches: 'RADAR',
       goal: 'A turret is firing at you. Survive for 600 ticks with at least 50 health.',
-      hint: 'A robot that sits still is easy to hit. When RADAR sees a bullet, keep turning and driving, so the bullet arrives where you used to be. The comments in the code show how.',
+      hint: 'A robot that sits still is easy to hit. When RADAR sees a projectile, keep turning and driving, so the projectile arrives where you used to be. The comments in the code show how.',
       start: { x: 250, y: 300, heading: 90 },
       dummies: [{ source: turret(45), x: 620, y: 300, heading: 180 }],
       maxTicks: 600,
-      check: (w, me) => (me.health < 50 ? { ok: false, text: 'Too many hits! Get moving when a bullet is coming.' }
+      check: (w, me) => (me.health < 50 ? { ok: false, text: 'Too many hits! Get moving when a projectile is coming.' }
         : !w.robots[1].alive ? { ok: true, text: 'You destroyed the turret. That works too!' } : null),
       timeUp: () => ({ ok: true, text: 'You survived!' }),
       starter: `Dodger
 ; Mission 5: a turret is firing at you! Survive 600 ticks.
-; RADAR spots bullets flying at you. Right now this robot
+; RADAR spots projectiles flying at you. Right now this robot
 ; notices them... and just sits there.
 main:
-    RADAR                    ; any bullets coming?
+    RADAR                    ; any projectiles coming?
     GET  R0, THREAT_DIST     ; -1 = no danger
     CMP  R0, -1
     JE   safe
@@ -493,7 +493,7 @@ pause:
       title: 'Boss: dodge and attack',
       teaches: 'building a program from functions',
       goal: 'Destroy the turret before your health drops below 40. It fires fast, so you must dodge as well as attack.',
-      hint: 'The main loop calls two functions every tick. "attack" is done for you. Finish "dodge" with your answer from Mission 5: keep turning and drive fast while a bullet is coming.',
+      hint: 'The main loop calls two functions every tick. "attack" is done for you. Finish "dodge" with your answer from Mission 5: keep turning and drive fast while a projectile is coming.',
       start: { x: 200, y: 300, heading: 90 },
       dummies: [{ source: turret(BOSS_REST), x: 620, y: 300, heading: 180, health: BOSS_HEALTH }],
       maxTicks: 1500,
@@ -510,7 +510,7 @@ pause:
         }
         s.x = me.x; s.y = me.y; s.heading = me.heading;
         if (s.still > BOSS_STILL) {
-          return { ok: false, text: 'Your robot stopped moving (stuck against a wall?), so the turret could aim right at it. Driving fast isn\'t enough: keep turning while a bullet is coming (try TURN 90), so you drive away from walls too.' };
+          return { ok: false, text: 'Your robot stopped moving (stuck against a wall?), so the turret could aim right at it. Driving fast isn\'t enough: keep turning while a projectile is coming (try TURN 90), so you drive away from walls too.' };
         }
         return null;
       },
@@ -519,7 +519,7 @@ pause:
 ; Mission 10: beat the turret! It fires fast, so dodge too.
 ; The main loop calls two functions every tick:
 ;   attack - finds the turret and fires at it (done for you)
-;   dodge  - gets out of the way of bullets (you finish it!)
+;   dodge  - gets out of the way of projectiles (you finish it!)
 main:
     CALL dodge
     CALL attack
@@ -542,7 +542,7 @@ turn_turret:
     AIM  R2
     RET
 
-; ---- dodge: if a bullet is coming, move! ----
+; ---- dodge: if a projectile is coming, move! ----
 dodge:
     RADAR
     GET  R0, THREAT_DIST
@@ -966,8 +966,8 @@ main:
         id: 'lead',
         title: 'Lead the target',
         teaches: 'experimenting: aim ahead of a moving target',
-        goal: 'Hit the moving target 3 times. Your bullets take time to fly, so aim ahead of it. Find the right LEAD by experimenting!',
-        hint: 'Scientists test an idea, look at the result, and adjust. Try LEAD 5, then watch: the mission tells you whether your bullets pass behind or in front of the target. Behind? Make LEAD bigger. In front? Make it smaller.',
+        goal: 'Hit the moving target 3 times. Your projectiles take time to fly, so aim ahead of it. Find the right LEAD by experimenting!',
+        hint: 'Scientists test an idea, look at the result, and adjust. Try LEAD 5, then watch: the mission tells you whether your projectiles pass behind or in front of the target. Behind? Make LEAD bigger. In front? Make it smaller.',
         start: { x: 150, y: 300, heading: 0 },
         dummies: [{ source: MOVER, x: 380, y: 300, heading: 90, health: 30 }], // LEAD 8 to 14 all work here
         maxTicks: 900,
@@ -991,8 +991,8 @@ main:
             const straight = Math.abs(BB.geo.angleDiff(t.heading, 90)) < 20 || Math.abs(BB.geo.angleDiff(t.heading, 270)) < 20;
             if (!f || d < f.best) s.live.set(p.id, { best: d, ahead: dx * vx + dy * vy > 0, straight });
           }
-          // Bullets gone since the last tick. A hit is not a miss, though it was last seen up to a tick's
-          // flight away: of the bullets that ended together, the nearest are the ones that hit.
+          // Projectiles gone since the last tick. A hit is not a miss, though it was last seen up to a tick's
+          // flight away: of the projectiles that ended together, the nearest are the ones that hit.
           const gone = [...s.live].filter(([id]) => !seen.has(id)).sort((a, b) => a[1].best - b[1].best);
           const newHits = me.stats.hits - (s.hits || 0);
           s.hits = me.stats.hits;
@@ -1012,7 +1012,7 @@ main:
           : { ok: false, text: `Time's up with ${me.stats.hits} of 3 hits. Keep experimenting with LEAD.` }),
         starter: `Predictor
 ; Mission 14: the target keeps moving, so aim AHEAD of it.
-; Your bullets take time to fly. Try different LEAD values and
+; Your projectiles take time to fly. Try different LEAD values and
 ; watch where they go: the mission tells you if they pass
 ; in front of or behind the target.
 .def LEAD 0           ; <- how many degrees ahead to aim. Experiment!

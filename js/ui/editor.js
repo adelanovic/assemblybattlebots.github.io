@@ -72,6 +72,7 @@
       this.countsKey = '';
       this.listeners = [];
       this.gutterListeners = [];
+      this.numberListeners = []; // told when a paste arrived with line numbers
       // Hover help: `helpProvider(word, { line, index })` returns tooltip HTML or null.
       this.helpProvider = null;
       this.tip = document.createElement('div');
@@ -133,6 +134,7 @@
       });
       this.input.addEventListener('scroll', () => this.syncScroll());
       this.input.addEventListener('keydown', (e) => this.onKey(e));
+      this.input.addEventListener('paste', (e) => this.onPaste(e));
       this.render();
     }
 
@@ -424,6 +426,21 @@
       this.complete.hidden = true;
       this.input.removeAttribute('aria-activedescendant');
     }
+
+    /** Paste code without the line numbers printed beside it in the student guide (see assist.js). */
+    onPaste(e) {
+      const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+      const code = BB.assist.stripLineNumbers(text);
+      if (code === text) return; // nothing to clean: the browser pastes as usual
+      e.preventDefault();
+      this.quietInput = true;
+      this.insertText(code);
+      this.quietInput = false;
+      this.numberListeners.forEach((f) => f());
+    }
+
+    /** `fn()` runs after a paste had its line numbers removed. */
+    onNumbersRemoved(fn) { this.numberListeners.push(fn); }
 
     /** Replace the typed prefix with suggestion `i`, as one undoable step. */
     acceptCompletion(i) {

@@ -33,7 +33,7 @@ function range({ x, y, turret, obstacles = [], dummies = [] }) {
   w.drainEvents();
   return w;
 }
-/** Step until no bullets are left (or `max` ticks); returns all events. */
+/** Step until no projectiles are left (or `max` ticks); returns all events. */
 function flyOut(w, max = 200) {
   const events = [];
   w.step();
@@ -44,43 +44,43 @@ function flyOut(w, max = 200) {
 
 console.log('Core review fixes');
 
-// ------------------------------------------------------------- bullets
-test('bullets: a normal shot leaves the muzzle and moves BULLET_SPEED a tick', () => {
+// ------------------------------------------------------------- projectiles
+test('projectiles: a normal shot leaves the muzzle and moves PROJECTILE_SPEED a tick', () => {
   const w = range({ x: 100, y: 300, turret: 0 });
   w.step();
   assert.strictEqual(w.projectiles.length, 1);
   const p = w.projectiles[0];
-  assert.ok(Math.abs(p.x - (100 + R + 4 + C.BULLET_SPEED)) < 1e-9, `x after one tick: ${p.x}`);
+  assert.ok(Math.abs(p.x - (100 + R + 4 + C.PROJECTILE_SPEED)) < 1e-9, `x after one tick: ${p.x}`);
   assert.ok(Math.abs(p.px - (100 + R + 4)) < 1e-9, 'trail starts at the muzzle');
   w.step();
-  assert.ok(Math.abs(w.projectiles[0].x - (100 + R + 4 + 2 * C.BULLET_SPEED)) < 1e-9);
+  assert.ok(Math.abs(w.projectiles[0].x - (100 + R + 4 + 2 * C.PROJECTILE_SPEED)) < 1e-9);
 });
 
-test('bullets: a shot hits an enemy in open space for BULLET_DAMAGE, once', () => {
+test('projectiles: a shot hits an enemy in open space for PROJECTILE_DAMAGE, once', () => {
   const w = range({ x: 100, y: 300, turret: 0, dummies: [[300, 300]] });
   const events = flyOut(w);
   const target = w.robots[1];
-  assert.strictEqual(target.health, 100 - C.BULLET_DAMAGE);
+  assert.strictEqual(target.health, 100 - C.PROJECTILE_DAMAGE);
   assert.strictEqual(w.robots[0].stats.hits, 1);
   const hit = events.find((e) => e.type === 'hit');
   assert.ok(hit, 'hit event');
   assert.ok(Math.abs(Math.hypot(hit.x - 300, hit.y - 300) - R) < 1e-6, 'hit is reported on the robot\'s edge');
 });
 
-test('bullets: a glancing shot that only clips the edge of a robot still hits', () => {
+test('projectiles: a glancing shot that only clips the edge of a robot still hits', () => {
   // The path passes 15.9 units from the centre: inside the radius, between old sample points.
   const w = range({ x: 100, y: 300, turret: 0, dummies: [[300, 300 + R - 0.1]] });
   flyOut(w);
-  assert.strictEqual(w.robots[1].health, 100 - C.BULLET_DAMAGE);
+  assert.strictEqual(w.robots[1].health, 100 - C.PROJECTILE_DAMAGE);
 });
 
-test('bullets: a shot that misses a robot by a hair flies on', () => {
+test('projectiles: a shot that misses a robot by a hair flies on', () => {
   const w = range({ x: 100, y: 300, turret: 0, dummies: [[300, 300 + R + 0.1]] });
   flyOut(w);
   assert.strictEqual(w.robots[1].health, 100);
 });
 
-test('bullets: no shot slips through the corner of a bar (sweep around the corner)', () => {
+test('projectiles: no shot slips through the corner of a bar (sweep around the corner)', () => {
   const box = { x: 300, y: 300, w: 20, h: 120 };
   let tested = 0;
   for (let a = 180; a < 300; a += 2) for (let ta = 0; ta < 90; ta += 1) {
@@ -91,13 +91,13 @@ test('bullets: no shot slips through the corner of a bar (sweep around the corne
     tested++;
     const w = range({ x, y, turret: ta, obstacles: [box] });
     const spark = flyOut(w).find((e) => e.type === 'spark');
-    assert.strictEqual(w.projectiles.length, 0, `a=${a} turret=${ta}: bullet still flying past the bar`);
+    assert.strictEqual(w.projectiles.length, 0, `a=${a} turret=${ta}: projectile still flying past the bar`);
     assert.ok(spark && G.pointInRect(spark.x, spark.y, box), `a=${a} turret=${ta}: spark on the bar`);
   }
   assert.ok(tested > 500, `enough rays tried (${tested})`);
 });
 
-test('bullets: the reported repro (corner chord under 2 units) now sparks on the bar', () => {
+test('projectiles: the reported repro (corner chord under 2 units) now sparks on the bar', () => {
   const box = { x: 300, y: 300, w: 20, h: 120 };
   const x = 300 + Math.cos(212 * G.DEG) * (R + 0.01), y = 300 + Math.sin(212 * G.DEG) * (R + 0.01);
   const w = range({ x, y, turret: 15, obstacles: [box] });
@@ -108,18 +108,18 @@ test('bullets: the reported repro (corner chord under 2 units) now sparks on the
   assert.ok(Math.abs(spark.x - 300) < 1e-6 || Math.abs(spark.y - 300) < 1e-6, 'spark on the bar\'s edge');
 });
 
-test('bullets: a corner between the body and the muzzle stops the shot', () => {
+test('projectiles: a corner between the body and the muzzle stops the shot', () => {
   // The bar's corner is 17 units from the centre on this line; the muzzle (20 units) is already past it.
   const box = { x: 300, y: 300, w: 20, h: 120 };
   const w = range({ x: 301, y: 283, turret: 93, obstacles: [box] });
   assert.strictEqual(G.circleRectPush(301, 283, R, box), null, 'robot is clear of the bar');
   const events = flyOut(w, 1);
-  assert.strictEqual(w.projectiles.length, 0, 'bullet is stopped in the muzzle gap');
+  assert.strictEqual(w.projectiles.length, 0, 'projectile is stopped in the muzzle gap');
   const spark = events.find((e) => e.type === 'spark');
   assert.ok(spark && Math.hypot(spark.x - 301, spark.y - 283) < R + 4, 'spark between the body and the muzzle');
 });
 
-test('bullets: a robot touching the arena wall sparks on the wall, not outside it', () => {
+test('projectiles: a robot touching the arena wall sparks on the wall, not outside it', () => {
   const w = range({ x: R, y: 300, turret: 180 });
   const events = flyOut(w, 1);
   assert.strictEqual(w.projectiles.length, 0);
@@ -127,14 +127,14 @@ test('bullets: a robot touching the arena wall sparks on the wall, not outside i
   assert.ok(spark && Math.abs(spark.x) < 1e-9 && spark.y === 300, `spark at x=0 (${spark && spark.x})`);
 });
 
-test('bullets: shooting away from a wall the robot is touching is not blocked', () => {
+test('projectiles: shooting away from a wall the robot is touching is not blocked', () => {
   const box = { x: 300, y: 300, w: 20, h: 120 };
   const w = range({ x: 300 - R - 0.01, y: 360, turret: 180, obstacles: [box] });
   w.step();
-  assert.strictEqual(w.projectiles.length, 1, 'bullet flies away from the bar');
+  assert.strictEqual(w.projectiles.length, 1, 'projectile flies away from the bar');
 });
 
-test('bullets: a shot along a bar face, just clear of it, flies past', () => {
+test('projectiles: a shot along a bar face, just clear of it, flies past', () => {
   const box = { x: 300, y: 300, w: 20, h: 120 };
   const w = range({ x: 200, y: 299.9, turret: 0, obstacles: [box] });
   for (let t = 0; t < 20; t++) w.step();
@@ -142,22 +142,22 @@ test('bullets: a shot along a bar face, just clear of it, flies past', () => {
   assert.ok(w.projectiles[0].x > 320, 'got past the bar');
 });
 
-test('bullets: an enemy in front of a bar is hit, one behind it is shielded', () => {
+test('projectiles: an enemy in front of a bar is hit, one behind it is shielded', () => {
   const box = { x: 300, y: 250, w: 20, h: 100 };
   const front = range({ x: 100, y: 300, turret: 0, obstacles: [box], dummies: [[300 - R - 1, 300]] });
   flyOut(front);
-  assert.strictEqual(front.robots[1].health, 100 - C.BULLET_DAMAGE, 'enemy in front takes the hit');
+  assert.strictEqual(front.robots[1].health, 100 - C.PROJECTILE_DAMAGE, 'enemy in front takes the hit');
   const behind = range({ x: 100, y: 300, turret: 0, obstacles: [box], dummies: [[320 + R + 1, 300]] });
   flyOut(behind);
   assert.strictEqual(behind.robots[1].health, 100, 'enemy behind the bar is safe');
 });
 
-test('bullets: the nearer of two enemies on the line is hit, whatever their order', () => {
+test('projectiles: the nearer of two enemies on the line is hit, whatever their order', () => {
   for (const spots of [[[250, 300], [400, 300]], [[400, 300], [250, 300]]]) {
     const w = range({ x: 100, y: 300, turret: 0, dummies: spots });
     flyOut(w);
     const near = w.robots.find((r) => r.x === 250), far = w.robots.find((r) => r.x === 400);
-    assert.strictEqual(near.health, 100 - C.BULLET_DAMAGE);
+    assert.strictEqual(near.health, 100 - C.PROJECTILE_DAMAGE);
     assert.strictEqual(far.health, 100);
   }
 });

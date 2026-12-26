@@ -267,6 +267,19 @@
 
     compile(source) { return BB.assemble(source); }
 
+    /**
+     * True for a built-in example nobody has changed. Comments don't count: a browser may have
+     * saved an example whose comments have since been reworded.
+     */
+    isExample(e) {
+      return BB.EXAMPLES.some((ex) => {
+        if (ex.source === e.source) return true;
+        const c = this.compile(ex.source);
+        return c.name === e.compiled.name && sameInstructions(c.program, e.compiled.program)
+          && JSON.stringify(c.appearance) === JSON.stringify(e.compiled.appearance);
+      });
+    }
+
     /** A roster-shaped entry, not yet added anywhere. */
     makeEntry(filename, source, { draft, breakpoints, keepName = false, id = this.nextId++ } = {}) {
       // The editor's textarea reports LF line endings, so CRLF files would never
@@ -427,11 +440,12 @@
           appearance: e.compiled.appearance,
           team: this.teamSize ? TEAMS.indexOf(e.team) : undefined,
           // Unedited example robots let students' .color choices go first.
-          yieldsColor: BB.EXAMPLES.some((ex) => ex.source === e.source),
+          yieldsColor: this.isExample(e),
         })),
         seed,
         arena: $('#arena-type').value,
       });
+      if (this.tour) this.keepLooks();
       this.renderer.clearEffects();
       const skipped = this.entries.length - valid.length;
       if (skipped) this.world.addLog(`${skipped} robot(s) skipped because of syntax errors.`, 'fault');
@@ -1118,13 +1132,13 @@
         SENSORS.map((s) => `<tr id="ref-sensor-${s.name}"><td><code>${s.name}</code></td><td>${described(BB.explain.sensor(s.name), s.desc)}</td></tr>`).join('') + '</table>');
       add('appearance', 'Appearance header (cosmetic)', 'Appearance', '<table class="ref">' +
         Object.entries(BB.ISA.APPEARANCE).map(([key, spec]) => `<tr><td><code>.${key} preset</code></td><td>${spec.choices.join(', ')}${spec.numbers ? `, or a number 1 to ${spec.numbers}` : ''}. Default: ${spec.default}.</td></tr>`).join('') +
-        '</table><p>Put these optional directives below the name, before labels, constants or instructions. Each may appear once. They change appearance only: collision size, movement, bullet origin and damage stay the same. Twin turrets still fire one shot.</p>');
+        '</table><p>Put these optional directives below the name, before labels, constants or instructions. Each may appear once. They change appearance only: collision size, movement, projectile origin and damage stay the same. Twin turrets still fire one shot.</p>');
       add('rules', 'Arena rules', 'Rules', '<table class="ref">' + [
         ['Arena', `${C.ARENA_W} × ${C.ARENA_H}, robot radius ${C.ROBOT_RADIUS}. Layout: Classic, Open, or Random (mirrored obstacles and mud generated from the seed). Don't hard-code obstacle positions; use FRONT and SCAN.`],
-        ['Mud', `Brown patches. While your center is in mud, speed is capped at ${C.MUD_MAX_SPEED} either way; GET MUD reads 1. Bullets, SCAN and RADAR pass over it. Open has none.`],
+        ['Mud', `Brown patches. While your center is in mud, speed is capped at ${C.MUD_MAX_SPEED} either way; GET MUD reads 1. Projectiles, SCAN and RADAR pass over it. Open has none.`],
         ['Budget', `${C.CYCLES_PER_TICK} cycles per robot per tick`],
         ['Movement', `speed ${C.MAX_REVERSE}..${C.MAX_SPEED}, acceleration ${C.ACCELERATION}/tick, body turns ${C.BODY_TURN_RATE}°/tick, turret ${C.TURRET_TURN_RATE}°/tick`],
-        ['Firing', `bullet speed ${C.BULLET_SPEED}, damage ${C.BULLET_DAMAGE}, cooldown ${C.FIRE_COOLDOWN} ticks`],
+        ['Firing', `projectile speed ${C.PROJECTILE_SPEED}, damage ${C.PROJECTILE_DAMAGE}, cooldown ${C.FIRE_COOLDOWN} ticks`],
         ['Collisions', 'Hitting a wall or obstacle stops you and costs half your speed in health, rounded down: nothing at speed 1, 1 at speed 2 or 3, 2 at speed 4 or 5. Every tick a robot keeps driving into an enemy faster than 1 unit per tick, both take 1 damage, so pushing hurts both sides. Teammates never damage each other.'],
         ['Sensors', `SCAN cone up to ${C.SCAN_MAX_WIDTH}°, blocked by obstacles. Narrow cones reach farther: range ${C.SCAN_RANGE_FACTOR} / √width (${BB.World.scanRange(C.SCAN_MAX_WIDTH)} at ${C.SCAN_MAX_WIDTH}°, ${BB.World.scanRange(16)} at 16°). RADAR range ${C.RADAR_RANGE}.`],
         ['Victory', `Last robot standing wins. After ${C.MAX_TICKS} ticks, the highest health wins, and equal health is a draw. A practice match with only one robot never ends.`],
@@ -1472,7 +1486,7 @@
       }
       if (role === 'directive' || role === 'preset') {
         const spec = BB.ISA.APPEARANCE[ctx.key];
-        const what = { shape: 'body shape', drive: 'wheels or tracks', turret: 'turret style', color: 'paint color (first come, first served if two robots pick the same)', decal: 'paint job', badge: 'badge (shown by its name too)', trail: 'trail when it drives', boom: 'explosion when it is destroyed', shot: 'bullet style (looks only: every style flies and hits the same)' }[ctx.key] || 'look';
+        const what = { shape: 'body shape', drive: 'wheels or tracks', turret: 'turret style', color: 'paint color (first come, first served if two robots pick the same)', decal: 'paint job', badge: 'badge (shown by its name too)', trail: 'trail when it drives', boom: 'explosion when it is destroyed', shot: 'projectile style (looks only: every style flies and hits the same)' }[ctx.key] || 'look';
         return head(`.${ctx.key} preset`, 'appearance') +
           `<div>Picks your robot's ${what}. Choices: ${spec.choices.map((c) => `<code>${c}</code>`).join(', ')}${spec.numbers ? `, or a number from 1 to ${spec.numbers}` : ''} (default ${spec.default}). Looks only: it doesn't change how the robot plays.</div>` +
           more('sec:appearance');
@@ -1520,8 +1534,8 @@
     /** The robots in the tournament with their results, best first. */
     tourStandings() {
       return BB.tournament.standings(this.entries.filter((e) => e.places).map((e) => {
-        const r = this.robotFor(e.id);
-        return { entry: e, name: r ? r.name : e.compiled.name, color: r ? r.color : '#444', places: e.places };
+        const { name, color } = e.look || { name: e.compiled.name, color: '#444' };
+        return { entry: e, name, color, places: e.places };
       }));
     }
 
@@ -1531,6 +1545,17 @@
       if (round <= rounds) return this.entries.filter((e) => e.places);
       return this.entries.filter((e) => e.places && e.places[round - 1] !== null
         && (e.places.length >= round || this.tourLeaders().includes(e)));
+    }
+
+    /**
+     * A robot keeps its name and color for the whole tournament. The arena hands out "(2)" for a repeated
+     * name and automatic colors by position, so both would change when only the tied robots play a tiebreak.
+     */
+    keepLooks() {
+      for (const r of this.world.robots) {
+        const e = this.entry(r.entryId);
+        if (e.look) { r.name = e.look.name; r.color = e.look.color; } else e.look = { name: r.name, color: r.color };
+      }
     }
 
     tourLeaders() { return this.tourStandings().filter((row) => row.rank === 1).map((row) => row.entry); }
@@ -1562,7 +1587,7 @@
       if (this.mission) this.exitMission();
       this.mode = 'ffa';
       $('#mode-type').value = 'ffa';
-      for (const e of this.entries) e.places = players.includes(e) ? [] : null;
+      for (const e of this.entries) { e.places = players.includes(e) ? [] : null; e.look = null; }
       this.tour = { rounds, round: 1, scored: false, auto };
       if (!this.selected || !this.entries.includes(this.selected)) this.select(players[0].id);
       this.beginRound();
@@ -1638,7 +1663,7 @@
       const played = this.entries.some((e) => e.places && e.places.length);
       if (played && !confirm('End the tournament? Its scores will be cleared. Your robots stay.')) return;
       this.tour = null;
-      for (const e of this.entries) e.places = null;
+      for (const e of this.entries) e.places = e.look = null;
       this.rosterChanged();
       this.showTournament(false);
       this.flash('Tournament ended. Robots and code are unlocked.');
@@ -1722,7 +1747,7 @@
     }
 
     tourSetupHtml() {
-      const isExample = (e) => BB.EXAMPLES.some((ex) => ex.source === e.source);
+      const isExample = (e) => this.isExample(e);
       const works = (e) => !e.compiled.errors.length;
       // A renamed or repainted example is allowed, but the organizer should know.
       const examples = BB.EXAMPLES.map((ex) => this.compile(ex.source));
@@ -1764,6 +1789,11 @@
       const count = (n, max) => Number.isInteger(n) && n >= 1 && n <= max;
       if (!t || !count(t.rounds, 100) || !count(t.round, 1000) || entries.filter((e) => e.places).length < 2) return null;
       return { rounds: t.rounds, round: t.round, scored: !!t.scored, auto: !!t.auto };
+    }
+
+    /** A saved tournament name and color, or null (then the next match hands them out again). */
+    static cleanLook(look) {
+      return look && typeof look.name === 'string' && look.name && BB.World.COLORS.includes(look.color) ? { name: look.name, color: look.color } : null;
     }
 
     /** Saved finishing places (null = sat out that round), or null for a robot that isn't in the tournament. */
@@ -1955,7 +1985,7 @@
           focus: this.renderer.focus,
           tour: this.tour,
           calm: this.calmChoice, // null: not chosen by hand, so it follows Simple view
-          entries: this.entries.map((e) => ({ filename: e.filename, keepName: !!e.keepName, source: e.source, draft: e.draft, team: e.team, places: e.places || null, breakpoints: [...e.breakpoints] })),
+          entries: this.entries.map((e) => ({ filename: e.filename, keepName: !!e.keepName, source: e.source, draft: e.draft, team: e.team, places: e.places || null, look: e.look || null, breakpoints: [...e.breakpoints] })),
         }));
         localStorage.setItem(MISSION_KEY, JSON.stringify(this.missionState));
       } catch (_) {
@@ -2007,11 +2037,14 @@
           const entry = App.cleanSavedEntry(raw);
           if (!entry) continue; // damaged: nothing to restore
           const added = this.addEntry(entry.filename, entry.source, { select: false, draft: entry.draft, team: entry.team, breakpoints: entry.breakpoints, keepName: App.savedKeepName(raw) });
-          if (!added.compiled.errors.length) added.places = App.cleanPlaces(raw.places);
+          if (!added.compiled.errors.length) {
+            added.places = App.cleanPlaces(raw.places);
+            added.look = App.cleanLook(raw.look);
+          }
         }
       }
       this.tour = App.cleanTour(saved && saved.tour, this.entries);
-      if (!this.tour) for (const e of this.entries) e.places = null;
+      if (!this.tour) for (const e of this.entries) e.places = e.look = null;
       // First visit, an emptied roster, or a save too damaged to use: start with the examples.
       if (!this.entries.length) {
         for (const ex of BB.EXAMPLES) this.addEntry(ex.file, ex.source, { select: false });
@@ -2137,6 +2170,7 @@
         const b = ev.target.closest('[data-mb]');
         if (b) this.missionBarAction(b.dataset.mb, { keyboard: ev.detail === 0 });
       });
+      this.editor.onNumbersRemoved(() => this.flash('Pasted without the line numbers: they aren\'t part of the code.'));
       this.editor.onGutterClick((line) => this.toggleBreakpoint(line));
 
       $('#btn-new').onclick = () => { if (this.tourLocked()) return; this.addEntry('newbot.asm', BB.NEW_ROBOT_TEMPLATE); this.persist(); this.resetMatch(); this.editor.focus(); };

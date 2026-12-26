@@ -27,8 +27,8 @@
     TURRET_TURN_RATE: 20,  // degrees per tick
 
     FIRE_COOLDOWN: 15,     // ticks between shots
-    BULLET_SPEED: 10,      // units per tick
-    BULLET_DAMAGE: 10,
+    PROJECTILE_SPEED: 10,      // units per tick
+    PROJECTILE_DAMAGE: 10,
 
     SCAN_MAX_WIDTH: 90,    // degrees
     SCAN_RANGE_FACTOR: 2400, // scan range = floor(factor / sqrt(width)): 90° reaches 252, 16° 600
@@ -149,7 +149,7 @@
     badge: { default: 'none', choices: ['none', 'star', 'bolt', 'heart', 'crown', 'paw', 'shield'], numbers: 99 },
     trail: { default: 'none', choices: ['none', 'smoke', 'sparks', 'bubbles', 'rainbow'] },
     boom: { default: 'fire', choices: ['fire', 'confetti', 'pixels', 'fireworks'] }, // how it explodes when destroyed
-    shot: { default: 'shell', choices: ['shell', 'laser', 'plasma', 'rocket', 'star'] }, // how its bullets look
+    shot: { default: 'shell', choices: ['shell', 'laser', 'plasma', 'rocket', 'star'] }, // how its projectiles look
   };
 
   const LANGUAGE_NOTES = [
