@@ -1329,13 +1329,13 @@
       }, 50);
     }
 
-    /** The last round of a tournament, or a tiebreak after it: time for FINAL_SONG (if it could be loaded). */
+    /** The last round of a tournament, but not a tiebreak after it: time for FINAL_SONG (if it could be loaded). */
     finalSongDue() {
-      return !!this.tour && this.tour.round >= this.tour.rounds && (this.songs || SONGS).includes(FINAL_SONG);
+      return !!this.tour && this.tour.round === this.tour.rounds && (this.songs || SONGS).includes(FINAL_SONG);
     }
 
-    /** FINAL_SONG in an earlier round of a tournament, or another song in the last one. */
-    wrongSong() { return !!this.tour && (this.song === FINAL_SONG) !== this.finalSongDue(); }
+    /** FINAL_SONG in an earlier round, another song in the last one, or a finished tournament's song in the next match. */
+    wrongSong() { return this.songOver || (!!this.tour && (this.song === FINAL_SONG) !== this.finalSongDue()); }
 
     /**
      * The next song in a shuffle: every song plays once before any repeats, and never the same one twice
@@ -1343,6 +1343,7 @@
      */
     nextSong() {
       if (!this.songs) this.songs = [...SONGS];
+      this.songOver = false;
       if (this.finalSongDue()) return (this.song = FINAL_SONG);
       const pool = this.songs.filter((src) => !this.tour || src !== FINAL_SONG || this.songs.length === 1);
       this.songQueue = (this.songQueue || []).filter((src) => pool.includes(src));
@@ -1362,7 +1363,6 @@
     /** Fade to the next song, if one is playing. */
     changeSong() {
       if (!this.music || this.music.paused) return;
-      if (this.finalSongDue() && this.song === FINAL_SONG) return; // a tiebreak: the final song plays on
       this.songChanging = true;
       this.updateMusic();
     }
@@ -1664,6 +1664,7 @@
       if (played && !confirm('End the tournament? Its scores will be cleared. Your robots stay.')) return;
       this.tour = null;
       for (const e of this.entries) e.places = e.look = null;
+      this.songOver = this.song === FINAL_SONG; // it belongs to the tournament: the next match gets another
       this.rosterChanged();
       this.showTournament(false);
       this.flash('Tournament ended. Robots and code are unlocked.');

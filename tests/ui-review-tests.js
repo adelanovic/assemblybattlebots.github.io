@@ -942,7 +942,7 @@ test('music: songs shuffle without early repeats, exist on disk, and a missing o
   assert.strictEqual(app.nextSong(), app.songs[0], 'a single song just repeats');
 });
 
-test('music: a tournament saves Determined Pursuit for the last round and tiebreaks', () => {
+test('music: a tournament saves Determined Pursuit for the last round only', () => {
   const FINAL = 'audio/determined-pursuit.mp3', app = fakeApp();
   app.tour = { rounds: 3, round: 1, scored: false };
   for (let i = 0; i < 40; i++) assert.notStrictEqual(app.nextSong(), FINAL, 'not before the final');
@@ -951,11 +951,20 @@ test('music: a tournament saves Determined Pursuit for the last round and tiebre
   assert.strictEqual(app.nextSong(), FINAL);
   assert.strictEqual(app.nextSong(), FINAL, 'repeats if the round outlasts it');
   app.tour.round = 4;
-  assert.ok(app.finalSongDue(), 'tiebreak');
+  assert.ok(app.wrongSong(), 'a tiebreak moves on from it');
+  for (let i = 0; i < 20; i++) assert.notStrictEqual(app.nextSong(), FINAL, 'not in a tiebreak');
+  app.song = FINAL;
   app.tour = { rounds: 3, round: 1, scored: false };
   assert.ok(app.wrongSong(), 'a new tournament does not open with it');
   app.tour = null;
   assert.ok(!app.wrongSong());
+  const ended = tourApp(2);
+  ended.tour.round = 2;
+  ended.nextSong();
+  ended.endTournament();
+  assert.ok(ended.wrongSong(), 'the match after a tournament moves on from it');
+  assert.notStrictEqual(ended.nextSong(), FINAL);
+  assert.ok(!ended.wrongSong());
   assert.ok(Array.from({ length: 5 }, () => app.nextSong()).includes(FINAL), 'normal matches play all five');
   app.tour = { rounds: 3, round: 3, scored: false };
   app.songs = app.songs.filter((s) => s !== FINAL);
