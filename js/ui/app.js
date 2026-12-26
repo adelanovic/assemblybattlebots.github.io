@@ -31,8 +31,8 @@
   const FONT_KEY = 'battlebots.fontsize';
   const FONT_SIZES = [11, 13, 15, 17, 20, 24]; // code text sizes, px
   // Full screen soundtrack, played in random order. All CC0 from OpenGameArt, credited in the README.
-  const SONGS = ['futilitybelt', 'battle-theme-a', 'epic-rock-battle', 'chiptune-level-1', 'determined-pursuit'].map((name) => `audio/${name}.mp3`);
-  const FINAL_SONG = 'audio/battle-theme-a.mp3'; // a tournament saves this one for its last round
+  const SONGS = ['futilitybelt', 'battle-theme-a', 'the-rush', 'chiptune-level-1', 'determined-pursuit'].map((name) => `audio/${name}.mp3`);
+  const FINAL_SONG = 'audio/determined-pursuit.mp3'; // a tournament saves this one for its last round
   const MUSIC_KEY = 'battlebots.music';
   const LAYOUT_KEY = 'battlebots.layout.v1';
   const TOUR_ROUNDS = [3, 5, 10, 15, 20]; // choices for a tournament's length

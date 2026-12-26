@@ -42,7 +42,7 @@ node tools/balance.js 20 --out docs/balance-results.json  # compare arenas, bot 
 | **Scans** | Show or hide each robot's scan cone. |
 | **Highlight mine** | The selected robot's projectiles get a white ring and everyone else's are drawn fainter, so you can follow your own shots. On by default. |
 | **Calm effects** | Fewer sparks, casings and smoke so a match is easier to follow. On by default in Simple view or when the computer asks for reduced motion; ticking or unticking it by hand sticks. |
-| **Full screen** (`F`) | Show a match on the whole screen, for a competition or a projector, with Start/Pause, Reset, 🎲 Random seed, 🔊 Music (`M`) and Exit in the corner. Music (five songs in random order, with a new one each tournament round and "Battle Theme A" saved for the final round) only plays in full screen, starts off (press 🔊 Music or `M` to turn it on), and the on/off choice is remembered. No robot is singled out: the selection ring and Highlight mine are off. `Esc` leaves, and so does pressing Start with code errors. Not available in missions. If the browser doesn't allow full screen, the arena fills the window instead. |
+| **Full screen** (`F`) | Show a match on the whole screen, for a competition or a projector, with Start/Pause, Reset, 🎲 Random seed, 🔊 Music (`M`) and Exit in the corner. Music (five songs in random order, with a new one each tournament round and "Determined Pursuit" saved for the final round) only plays in full screen, starts off (press 🔊 Music or `M` to turn it on), and the on/off choice is remembered. No robot is singled out: the selection ring and Highlight mine are off. `Esc` leaves, and so does pressing Start with code errors. Not available in missions. If the browser doesn't allow full screen, the arena fills the window instead. |
 | **🏆 Tournament** | Several free-for-all rounds with the same robots, scored automatically. See [Running a tournament](#running-a-tournament). |
 | **⚙ Settings** | Shown in Simple view: reveals Mode, Arena, Seed, Scans, Highlight mine and Calm effects, which are tucked away to keep the toolbar simple for beginners. Untick Simple view to always see them. |
 | **Simple view** | On by default. Plain-language hover help and trace notes, and a CPU inspector that shows only the registers and sensors your program uses. Untick it for every detail. |
@@ -324,10 +324,10 @@ Data flows one way: **source → `assemble()` → program → `VM` (one per robo
 
 ## Credits
 
-- **Music:** all CC0 (public domain) from OpenGameArt. No credit is required, but thank you! Played only in full screen, from `audio/`. All but the first were made quieter to match it, and all are compressed to 96 kbps.
+- **Music:** all CC0 (public domain) from OpenGameArt. No credit is required, but thank you! Played only in full screen, from `audio/`. Volumes are matched, and all are compressed to 96 kbps.
   - "Futility Belt" by Aron Elal (iamoneabe): [page](https://opengameart.org/content/futility-belt), `futilitybelt.mp3`
   - "Battle Theme A" by cynicmusic (The Cynic Project, cynicmusic.com, pixelsphere.org): [page](https://opengameart.org/content/battle-theme-a), `battle-theme-a.mp3`
-  - "JRPG Epic Rock Battle Theme #1" by HydroGene: [page](https://opengameart.org/content/jrpg-epic-rock-battle-theme-1), `epic-rock-battle.mp3`
+  - "The Rush" by Thomas Bruno (tebruno99): [page](https://opengameart.org/content/the-rush), `the-rush.mp3`
   - "Level 1" from "5 Chiptunes (Action)" by Juhani Junkala (SubspaceAudio): [page](https://opengameart.org/content/5-chiptunes-action), `chiptune-level-1.mp3`
   - "Determined Pursuit" by Emma_MA: [page](https://opengameart.org/content/determined-pursuit-epic-orchestra-loop), `determined-pursuit.mp3`
 

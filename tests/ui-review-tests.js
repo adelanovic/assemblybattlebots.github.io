@@ -942,8 +942,8 @@ test('music: songs shuffle without early repeats, exist on disk, and a missing o
   assert.strictEqual(app.nextSong(), app.songs[0], 'a single song just repeats');
 });
 
-test('music: a tournament saves Battle Theme A for the last round and tiebreaks', () => {
-  const FINAL = 'audio/battle-theme-a.mp3', app = fakeApp();
+test('music: a tournament saves Determined Pursuit for the last round and tiebreaks', () => {
+  const FINAL = 'audio/determined-pursuit.mp3', app = fakeApp();
   app.tour = { rounds: 3, round: 1, scored: false };
   for (let i = 0; i < 40; i++) assert.notStrictEqual(app.nextSong(), FINAL, 'not before the final');
   app.tour.round = 3;
