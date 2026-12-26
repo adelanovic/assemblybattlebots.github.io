@@ -935,6 +935,7 @@ test('music: songs shuffle without early repeats, exist on disk, and a missing o
   const app = fakeApp();
   app.nextSong();
   for (const s of app.songs) assert.ok(fs.existsSync(path.join(__dirname, '..', s)), s);
+  assert.strictEqual(app.songs.length, 6);
   const gone = app.songs[0];
   app.songs = app.songs.slice(1);
   for (let i = 0; i < 20; i++) assert.notStrictEqual(app.nextSong(), gone);
@@ -1070,6 +1071,46 @@ test('tournament: the second half of a double-click on Next round does not pause
   assert.ok(app.tourIntro != null, 'still about to start');
   app.clickRun({ detail: 1 });
   assert.ok(app.tourIntro == null, 'a separate click still pauses');
+});
+
+test('tournament: the winner gets its own scoreboard, with confetti only when it has just won', () => {
+  const app = tourApp(2);
+  app.finish([2, 1, 3]);
+  assert.ok(!app.tourBoardHtml().includes('champion'), 'not after an ordinary round');
+  assert.strictEqual(app.partyAt, null);
+  app.toggleRun();
+  app.entries[1].look.name = '<b>Bot</b>';
+  app.finish([2, 1, 3]);
+  const html = app.tourBoardHtml();
+  assert.match(html, /Tournament champion[\s\S]*<h2>&lt;b&gt;Bot&lt;\/b&gt;<\/h2>[\s\S]*6 points · 2 rounds won/);
+  assert.ok(html.includes('--c:' + app.entries[1].look.color));
+  assert.ok(app.partyAt != null, 'confetti');
+  app.playAgain(); app.playAgain();
+  assert.strictEqual(app.partyAt, null, 'over once a new tournament starts');
+});
+
+test('music: the champion gets its own song, heard nowhere else', () => {
+  const CHAMPION = 'audio/triumphant.mp3', app = tourApp(2);
+  let changes = 0;
+  app.changeSong = () => { changes++; };
+  const never = (when) => { for (let i = 0; i < 15; i++) assert.notStrictEqual(app.nextSong(), CHAMPION, when); };
+  never('round 1');
+  app.finish([1, 2, 3]);
+  assert.strictEqual(changes, 0, 'an ordinary round keeps its song');
+  app.toggleRun(); never('last round');
+  app.finish([2, 1, 3]); // level: a tiebreak
+  never('tied');
+  app.toggleRun(); never('tiebreak');
+  changes = 0;
+  app.finish([1, 2]);
+  assert.strictEqual(changes, 1);
+  assert.ok(app.wrongSong());
+  assert.strictEqual(app.nextSong(), CHAMPION);
+  assert.strictEqual(app.nextSong(), CHAMPION, 'repeats while the champion is on screen');
+  assert.ok(!app.wrongSong());
+  app.endTournament();
+  assert.ok(app.wrongSong(), 'over with the tournament');
+  never('normal match');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

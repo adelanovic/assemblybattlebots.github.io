@@ -33,6 +33,8 @@
   // Full screen soundtrack, played in random order. All CC0 from OpenGameArt, credited in the README.
   const SONGS = ['futilitybelt', 'battle-theme-a', 'the-rush', 'chiptune-level-1', 'determined-pursuit'].map((name) => `audio/${name}.mp3`);
   const FINAL_SONG = 'audio/determined-pursuit.mp3'; // a tournament saves this one for its last round
+  const CHAMPION_SONG = 'audio/triumphant.mp3';     // only for the tournament winner
+  const ALL_SONGS = [...SONGS, CHAMPION_SONG];
   const MUSIC_KEY = 'battlebots.music';
   const LAYOUT_KEY = 'battlebots.layout.v1';
   const TOUR_ROUNDS = [3, 5, 10, 15, 20]; // choices for a tournament's length
@@ -430,6 +432,7 @@
       this.lastFrameTime = null;
       this.missionReported = false;
       this.tourIntro = this.tourWait = null;
+      this.partyAt = null; // when the winner's confetti starts
       if (this.mission) { this.resetMission(); return; }
       const seed = cleanSeed($('#seed').value);
       const valid = this.entries.filter((e) => !e.compiled.errors.length);
@@ -654,6 +657,7 @@
         this.checkRoundResult();
       }
       this.tickTournament(elapsed);
+      this.celebrate(now);
       // While paused, little moves (the selection ring), so 15 frames a second is plenty and saves
       // battery on school laptops. But for 2 s after it stops (the match ended, or Pause), keep full
       // speed so the last explosion and the victory card play smoothly, not in slow motion.
@@ -864,7 +868,8 @@
       if (this.running) runBtn.classList.remove('nudge'); // first-visit glow (lookAround) has done its job
       let status = 'Paused';
       if (w && w.over) {
-        if (w.mission && w.mission.result) status = w.mission.result.ok ? '✓ Mission complete' : 'Not yet: try again';
+        if (this.tourFinished) status = `🏆 ${this.tourStandings()[0].name} wins the tournament`;
+        else if (w.mission && w.mission.result) status = w.mission.result.ok ? '✓ Mission complete' : 'Not yet: try again';
         else if (w.teamMode) status = w.winnerTeam === null ? 'Draw' : `🏆 Team ${TEAMS[w.winnerTeam]} wins`;
         else status = w.winner ? `🏆 ${w.winner.name} wins` : 'Draw';
       }
@@ -1302,7 +1307,7 @@
         const player = this.music = new Audio(this.nextSong());
         player.volume = 0;
         this.musicLevel = 0;
-        player.addEventListener('ended', () => { if (this.music !== player) return; player.src = this.nextSong(); this.updateMusic(); });
+        player.addEventListener('ended', () => { if (this.music !== player) return; player.src = this.nextSong() || this.song; this.updateMusic(); });
         player.addEventListener('error', () => {
           if (this.music === player) this.songFailed();
         });
@@ -1312,7 +1317,7 @@
       clearInterval(this.musicFade);
       const target = want && !this.songChanging ? 0.5 : 0;
       // Music that was off comes back with a song that fits the round.
-      if (want && audio.paused && this.wrongSong()) audio.src = this.nextSong();
+      if (want && audio.paused && this.wrongSong()) audio.src = this.nextSong() || this.song;
       if (want && audio.paused) audio.play().catch(() => { /* blocked until the next click; harmless */ });
       // About half a second either way. The level is tracked here rather than read back from
       // audio.volume: iPhones and iPads ignore volume changes (it always reads 1), and a fade
@@ -1326,7 +1331,8 @@
           if (this.songChanging) { // faded out: bring in the next song
             this.songChanging = false;
             audio.pause();
-            audio.src = this.nextSong();
+            audio.src = this.nextSong() || this.song;
+            if (want && this.song === CHAMPION_SONG) this.musicLevel = 0.5; // no fade in: its opening notes are the point
             this.updateMusic();
           } else if (!want) audio.pause();
         }
@@ -1335,31 +1341,43 @@
 
     /** The current song couldn't be loaded: try another, or give up until the next round or press of the button. */
     songFailed() {
-      this.songs = (this.songs || SONGS).filter((src) => src !== this.song);
-      if (this.songs.length) { this.music.src = this.nextSong(); this.updateMusic(); return; }
+      this.songs = (this.songs || ALL_SONGS).filter((src) => src !== this.song);
+      const next = this.nextSong();
+      if (next) { this.music.src = next; this.updateMusic(); return; }
       clearInterval(this.musicFade);
       this.songs = this.music = null;
       this.songChanging = false;
       if (this.arenaFull && this.musicOn) this.flash('The music couldn\'t load. Check the internet connection, then press Music twice to try again.', 6000);
     }
 
-    /** The last round of a tournament, but not a tiebreak after it: time for FINAL_SONG (if it could be loaded). */
-    finalSongDue() {
-      return !!this.tour && this.tour.round === this.tour.rounds && (this.songs || SONGS).includes(FINAL_SONG);
+    /** The song this moment calls for, if it could be loaded: one for the champion, one for the last round (not a tiebreak). */
+    dueSong() {
+      if (!this.tour) return null;
+      const songs = this.songs || ALL_SONGS;
+      if (this.tourFinished && songs.includes(CHAMPION_SONG)) return CHAMPION_SONG;
+      return this.tour.round === this.tour.rounds && songs.includes(FINAL_SONG) ? FINAL_SONG : null;
     }
 
-    /** FINAL_SONG in an earlier round, another song in the last one, or a finished tournament's song in the next match. */
-    wrongSong() { return this.songOver || (!!this.tour && (this.song === FINAL_SONG) !== this.finalSongDue()); }
+    /** Songs kept out of the shuffle: CHAMPION_SONG always, FINAL_SONG during a tournament. */
+    isReserved(src) { return src === CHAMPION_SONG || (!!this.tour && src === FINAL_SONG); }
+
+    /** True when the song doesn't fit the moment, such as a finished tournament's song in the next match. */
+    wrongSong() {
+      const due = this.dueSong();
+      return !!this.songOver || (due ? this.song !== due : this.isReserved(this.song));
+    }
 
     /**
-     * The next song in a shuffle: every song plays once before any repeats, and never the same one twice
-     * in a row. A tournament keeps FINAL_SONG out of the shuffle, then plays it all through the last round.
+     * The next song: the one due now, over and over, or else a shuffle in which every song plays once before
+     * any repeats, and never the same one twice in a row. null when none of them could be loaded.
      */
     nextSong() {
-      if (!this.songs) this.songs = [...SONGS];
+      if (!this.songs) this.songs = [...ALL_SONGS];
       this.songOver = false;
-      if (this.finalSongDue()) return (this.song = FINAL_SONG);
-      const pool = this.songs.filter((src) => !this.tour || src !== FINAL_SONG || this.songs.length === 1);
+      const due = this.dueSong();
+      if (due) return (this.song = due);
+      const pool = this.songs.filter((src) => !this.isReserved(src));
+      if (!pool.length) return null;
       this.songQueue = (this.songQueue || []).filter((src) => pool.includes(src));
       if (!this.songQueue.length) {
         const q = [...pool];
@@ -1674,6 +1692,9 @@
       this.running = false;
       this.persist();
       this.startCountdown();
+      if (!this.tourFinished) return;
+      this.partyAt = performance.now() + 1300; // as the scoreboard fades in
+      this.changeSong(); // the champion's own
     }
 
     /**
@@ -1722,15 +1743,41 @@
       return `<table class="tour-table"><thead><tr><th scope="col">#</th><th scope="col">Robot</th>${latest ? '<th scope="col">This round</th>' : ''}<th scope="col">1st places</th><th scope="col">Points</th></tr></thead><tbody>${this.tourStandings().map(row).join('')}</tbody></table>`;
     }
 
+    /** The end of a tournament: the winning robot, live on the scoreboard, and confetti when it has just won. */
+    celebrate(now) {
+      if (!this.tourFinished) {
+        if (this.confettiShown) { this.confettiShown = false; $('#tour-confetti').hidden = true; }
+        return;
+      }
+      const confetti = $('#tour-confetti');
+      const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const party = this.partyAt != null && !still;
+      if (confetti.hidden === party) confetti.hidden = !party;
+      this.confettiShown = party;
+      if (!party && now - (this.lastChampionDraw || 0) < 66) return; // after the confetti, 15 frames a second will do
+      this.lastChampionDraw = now;
+      const [winner] = this.tourStandings(), robot = this.robotFor(winner.entry.id), canvas = $('#tour-champion');
+      if (canvas && robot) this.renderer.drawChampion(canvas, robot, still ? 0 : now);
+      if (party && !this.renderer.drawConfetti(confetti, now - this.partyAt, winner.color)) this.partyAt = null;
+    }
+
+    /** The final scoreboard: the winner first and biggest, then everyone's totals. */
+    championHtml() {
+      const [s] = this.tourStandings();
+      return `<div class="champion" style="--c:${s.color}"><canvas id="tour-champion" aria-hidden="true"></canvas>
+        <div><p class="champion-label">🏆 Tournament champion</p><h2>${esc(s.name)}</h2>
+        <p class="champion-score">${s.points} points · ${s.wins} ${s.wins === 1 ? 'round' : 'rounds'} won</p></div></div>${this.tourTable(false)}`;
+    }
+
     /** The scoreboard over the arena after a round. */
     tourBoardHtml() {
       const t = this.tour, leaders = this.tourLeaders(), last = t.round >= t.rounds;
       const nameOf = (e) => this.tourStandings().find((s) => s.entry === e).name;
-      const title = this.tourFinished ? `🏆 ${esc(nameOf(leaders[0]))} wins the tournament!`
-        : last ? `Tied for first: ${leaders.map((e) => esc(nameOf(e))).join(' and ')}` : `${this.tourRoundName()}: results`;
-      const note = this.tourFinished ? 'Final standings' : last ? 'Only the tied robots play the tiebreak' : '3 points for 1st, 2 for 2nd, 1 for 3rd';
+      const title = last ? `Tied for first: ${leaders.map((e) => esc(nameOf(e))).join(' and ')}` : `${this.tourRoundName()}: results`;
+      const note = last ? 'Only the tied robots play the tiebreak' : '3 points for 1st, 2 for 2nd, 1 for 3rd';
       const map = `${esc(BB.World.ARENAS[this.world.arena].label)} arena, seed ${this.world.seed}`;
-      return `<div class="panel"><h2>${title}</h2><p>${note} · ${map}</p>${this.tourTable(true)}${
+      const top = this.tourFinished ? this.championHtml() : `<h2>${title}</h2><p>${note} · ${map}</p>${this.tourTable(true)}`;
+      return `<div class="panel${this.tourFinished ? ' final' : ''}">${top}${
         this.tourFinished ? `<div class="welcome-actions"><button class="primary" data-tour="again">${this.askedAgain ? 'Clear these scores and start over?' : '🏆 New tournament'}</button>${
           this.arenaFull ? '<button data-tour="leave">Exit full screen</button>' : ''}</div>`
         : `<div class="welcome-actions"><button class="primary" data-tour="next"></button>${

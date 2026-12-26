@@ -511,6 +511,24 @@ body.arena-full .tour-board { font-size: clamp(16px, 2.2vh, 26px); }
 body.arena-full .tour-board .panel { width: min(900px, 80vw); }
 body.arena-full .tour-board h2 { font-size: 1.7em; }
 body.arena-full .tour-board th { font-size: .8em; }
+/* The tournament winner: its robot, its name in its own color, and a gold glow. */
+.tour-board .final { width: min(680px, 100%); border-width: 2px; animation: champion-glow 2.4s ease-in-out infinite; }
+.champion { display: flex; align-items: center; justify-content: center; gap: 18px; margin-bottom: 10px; }
+.champion canvas { flex: none; width: 104px; height: 104px; }
+.champion > div { min-width: 0; }
+.tour-board .champion p { margin: 0; }
+.tour-board .champion .champion-label { color: var(--warn); font-weight: 700; letter-spacing: 2px; text-transform: uppercase; }
+.tour-board .champion h2 { margin: 2px 0; font-size: 34px; line-height: 1.1; font-weight: 800; color: var(--c); text-shadow: 0 0 24px var(--c); }
+.tour-board .champion .champion-score { color: var(--text); }
+.tour-confetti { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+@keyframes champion-glow { 50% { box-shadow: 0 0 60px rgba(255, 201, 77, .55); } }
+body.arena-full .tour-board .final { width: min(1240px, 90vw); padding: 3vh 3vw; }
+body.arena-full .champion { gap: 3vw; margin-bottom: 2.5vh; }
+body.arena-full .champion canvas { width: 34vh; height: 34vh; }
+body.arena-full .tour-board .champion h2 { font-size: clamp(40px, 9.5vh, 120px); }
+body.arena-full .tour-board .champion .champion-label { font-size: clamp(18px, 3.4vh, 44px); letter-spacing: .12em; }
+body.arena-full .tour-board .champion .champion-score { font-size: clamp(16px, 3vh, 36px); }
+@media (prefers-reduced-motion: reduce) { .tour-board .final { animation: none; box-shadow: 0 0 40px rgba(255, 201, 77, .4); } }
 /* "Round 4 of 10" while the robots hold still; low and see-through, so it hides nobody for long. */
 .tour-intro { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .tour-intro b { padding: .2em .7em; font-size: clamp(22px, 5vh, 56px); background: rgba(16, 19, 26, .7); border-radius: 12px; }

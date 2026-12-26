@@ -1402,6 +1402,56 @@
       ctx.restore();
     }
 
+    /** The tournament winner on its own see-through `canvas`: big, cleaned up (id -1 has no dents or mud), turning slowly on a spotlight. */
+    drawChampion(canvas, robot, now) {
+      const box = canvas.clientWidth, dpr = Math.min(window.devicePixelRatio || 1, 2), px = Math.round(box * dpr);
+      if (!px) return;
+      if (canvas.width !== px || canvas.height !== px) canvas.width = canvas.height = px;
+      const ctx = canvas.getContext('2d'), k = px / 60; // the robot is about 40 units across, barrel included
+      ctx.setTransform(k, 0, 0, k, px / 2, px / 2);
+      ctx.clearRect(-30, -30, 60, 60);
+      const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 29);
+      glow.addColorStop(0, hexA(robot.color, 0.55));
+      glow.addColorStop(1, hexA(robot.color, 0));
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(0, 0, 29, 0, TAU); ctx.fill();
+      const pose = Object.create(robot);
+      Object.assign(pose, { id: -1, x: 0, y: 0, heading: -20 + Math.sin(now / 1600) * 14, turret: -30 + Math.sin(now / 900) * 38, speed: 0,
+        health: 100, maxHealth: 100, stealth: false, vm: { halted: false, fault: null } });
+      this.drawRobot(ctx, pose, false, now);
+    }
+
+    /**
+     * Confetti for the tournament winner, `t` ms after it started: four bursts from the bottom corners that
+     * flutter down. Worked out from `t` alone, so nothing is kept between frames. Returns false when it's over.
+     */
+    drawConfetti(canvas, t, color) {
+      const W = canvas.clientWidth, H = canvas.clientHeight;
+      if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, W, H);
+      const colors = [color, '#ffd54f', '#ffffff', '#ff5c5c', '#4fc3f7', '#81c784', color, '#f06292'];
+      const size = Math.max(5, H / 110), rnd = BB.geo.makeRng(2026);
+      let flying = false;
+      for (let i = 0; i < 280; i++) {
+        const [a, b, c, d] = [rnd(), rnd(), rnd(), rnd()];
+        const burst = i % 4, left = burst % 2 === 0, s = (t - burst * 900) / 1000; // seconds in the air
+        if (s < 0) { flying = true; continue; }
+        const slow = (1 - Math.exp(-1.7 * s)) / 1.7; // air drag
+        const x = (left ? 0 : W) + (left ? 1 : -1) * W * (0.25 + a * 1.15) * slow + Math.sin(s * (2 + c * 2) + d * 6) * size * 1.5;
+        const y = H - H * (1.5 + b * 1.4) * slow + H * (0.16 + c * 0.1) * s * s / (1 + s * 0.45);
+        if (y > H + size * 2) continue;
+        flying = true;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(d * TAU + s * (a - 0.5) * 7);
+        ctx.fillStyle = colors[i % colors.length];
+        ctx.fillRect(-size / 2, -size * 0.35, size, size * 0.7 * Math.abs(Math.cos(s * (3 + b * 4))) + 1); // tumbling
+        ctx.restore();
+      }
+      return flying;
+    }
+
     /** A small mission note on the arena, such as a target's coordinates, centred on (x, y). */
     drawNote(ctx, x, y, text) {
       ctx.save();

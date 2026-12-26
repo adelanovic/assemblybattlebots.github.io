@@ -42,7 +42,7 @@ node tools/balance.js 20 --out docs/balance-results.json  # compare arenas, bot 
 | **Scans** | Show or hide each robot's scan cone. |
 | **Highlight mine** | The selected robot's projectiles get a white ring and everyone else's are drawn fainter, so you can follow your own shots. On by default. |
 | **Calm effects** | Fewer sparks, casings and smoke so a match is easier to follow. On by default in Simple view or when the computer asks for reduced motion; ticking or unticking it by hand sticks. |
-| **Full screen** (`F`) | Show a match on the whole screen, for a competition or a projector, with Start/Pause, Reset, 🎲 Random seed, 🔊 Music (`M`) and Exit in the corner. Music (five songs in random order, with a new one each tournament round and "Determined Pursuit" saved for the final round) only plays in full screen, starts off (press 🔊 Music or `M` to turn it on), and the on/off choice is remembered. No robot is singled out: the selection ring and Highlight mine are off. `Esc` leaves, and so does pressing Start with code errors. Not available in missions. If the browser doesn't allow full screen, the arena fills the window instead. |
+| **Full screen** (`F`) | Show a match on the whole screen, for a competition or a projector, with Start/Pause, Reset, 🎲 Random seed, 🔊 Music (`M`) and Exit in the corner. Music (five songs in random order, with a new one each tournament round and "Determined Pursuit" saved for the final round and "Triumphant" for the champion) only plays in full screen, starts off (press 🔊 Music or `M` to turn it on), and the on/off choice is remembered. No robot is singled out: the selection ring and Highlight mine are off. `Esc` leaves, and so does pressing Start with code errors. Not available in missions. If the browser doesn't allow full screen, the arena fills the window instead. |
 | **🏆 Tournament** | Several free-for-all rounds with the same robots, scored automatically. See [Running a tournament](#running-a-tournament). |
 | **⚙ Settings** | Shown in Simple view: reveals Mode, Arena, Seed, Scans, Highlight mine and Calm effects, which are tucked away to keep the toolbar simple for beginners. Untick Simple view to always see them. |
 | **Simple view** | On by default. Plain-language hover help and trace notes, and a CPU inspector that shows only the registers and sensors your program uses. Untick it for every detail. |
@@ -115,6 +115,7 @@ While a mission runs, your own robots sit out. Click a robot card or **Exit miss
 - **Scoring:** 3 points for 1st place, 2 for 2nd and 1 for 3rd. The last robot standing is 1st, the last one destroyed is 2nd, and so on. At the time limit, survivors rank by health. Robots that finish level share the place and each get its points.
 - **Winner:** most points, then most 1st places. If robots are still level after the last round, only those robots play a tiebreak.
 - **Play all rounds automatically:** with this box ticked in the 🏆 window (off by default, and it can be changed part-way through), the scoreboard stays up for 10 seconds and then the next round starts by itself. **Pause** or Space stops the countdown, and **Next round** skips it. Tiebreaks, and a page that was reloaded, always wait for a click.
+- **The winner:** the final scoreboard shows the winning robot, its name in its own color and a burst of confetti (no confetti when the computer asks for reduced motion).
 - **Playing again:** on the final scoreboard, **New tournament** (press it twice, because it clears the scores) starts over with the same robots, rounds and arena.
 - **Fair rounds:** every round has a new random seed, shown on the scoreboard. Robots, code, arena and seed are locked until the tournament ends, breakpoints are ignored, and a scored round can't be replayed. Resetting an unfinished round replays the same match.
 - **Saved:** the scores survive a reload or a closed browser. An unfinished round starts again with the same seed. **End tournament…** (in the 🏆 window) clears the scores and unlocks everything.
@@ -331,6 +332,7 @@ Data flows one way: **source → `assemble()` → program → `VM` (one per robo
   - "The Rush" by Thomas Bruno (tebruno99): [page](https://opengameart.org/content/the-rush), `the-rush.mp3`
   - "Level 1" from "5 Chiptunes (Action)" by Juhani Junkala (SubspaceAudio): [page](https://opengameart.org/content/5-chiptunes-action), `chiptune-level-1.mp3`
   - "Determined Pursuit" by Emma_MA: [page](https://opengameart.org/content/determined-pursuit-epic-orchestra-loop), `determined-pursuit.mp3`
+  - "Triumphant" by Emma_MA: [page](https://opengameart.org/content/triumphant), `triumphant.mp3`
 
 ## License
 
