@@ -108,12 +108,12 @@ While a mission runs, your own robots sit out. Click a robot card or **Exit miss
 **🏆 Tournament** plays several free-for-all rounds with the same robots and keeps the score. It suits an event where each team enters one robot.
 
 1. Load every team's `.asm` file and check that no card shows syntax errors.
-2. Press **🏆 Tournament**. Tick the robots that play (the built-in examples are left out once two of your own are loaded, and a robot with the same code as an example says so), choose the number of rounds and the arena, and press **Start tournament**.
+2. Press **🏆 Tournament**. Tick the robots that play (the built-in examples are left out once two of your own are loaded, and a robot with the same code as an example says so), choose the number of rounds and the arena (Random, the default, gives a new map every round), and press **Start tournament**.
 3. Press `F` for full screen, then **▶ Start round 1**. After each round a scoreboard shows the results and the totals, and **Next round** sets up the next one.
 
 - **Scoring:** 3 points for 1st place, 2 for 2nd and 1 for 3rd. The last robot standing is 1st, the last one destroyed is 2nd, and so on. At the time limit, survivors rank by health. Robots that finish level share the place and each get its points.
 - **Winner:** most points, then most 1st places. If robots are still level after the last round, only those robots play a tiebreak.
-- **Fair rounds:** every round has a new random seed. Robots, code, arena and seed are locked until the tournament ends, breakpoints are ignored, and a scored round can't be replayed. Resetting an unfinished round replays the same match.
+- **Fair rounds:** every round has a new random seed, shown on the scoreboard. Robots, code, arena and seed are locked until the tournament ends, breakpoints are ignored, and a scored round can't be replayed. Resetting an unfinished round replays the same match.
 - **Saved:** the scores survive a reload or a closed browser. An unfinished round starts again with the same seed. **End tournament…** (in the 🏆 window) clears the scores and unlocks everything.
 
 ### For teachers

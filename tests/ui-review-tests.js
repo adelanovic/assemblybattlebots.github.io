@@ -852,5 +852,14 @@ test('tournament setup: examples start unticked, and broken robots, copies and u
   assert.match(rows[4], / disabled/);
 });
 
+test('tournament: Random is the default arena, and the scoreboard shows the round\'s seed', () => {
+  const app = tourApp(3);
+  assert.match(app.tourSetupHtml(), /<option value="random" selected>/);
+  assert.strictEqual(app.tourSetupHtml().match(/<option value="\w+" selected>/g).length, 1);
+  app.finish([1, 2, 3]);
+  assert.ok(app.tourBoardHtml().includes('Open arena, seed ' + app.world.seed));
+  assert.strictEqual(String(app.world.seed), els['#seed'].value);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -37,6 +37,7 @@
   const LAYOUT_KEY = 'battlebots.layout.v1';
   const TOUR_ROUNDS = [3, 5, 10, 15, 20]; // choices for a tournament's length
   const TOUR_DEFAULT = 10;
+  const TOUR_ARENA = 'random'; // a new map every round, so no robot is built around one map
   const randomSeed = () => 1 + Math.floor(Math.random() * 99999);
   const ordinal = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 
@@ -1564,8 +1565,9 @@
       const nameOf = (e) => this.tourStandings().find((s) => s.entry === e).name;
       const title = this.tourFinished ? `🏆 ${esc(nameOf(leaders[0]))} wins the tournament!`
         : last ? `Tied for first: ${leaders.map((e) => esc(nameOf(e))).join(' and ')}` : `${this.tourRoundName()}: results`;
-      const note = this.tourFinished ? 'Final standings' : last ? 'Only the tied robots play the tiebreak.' : '3 points for 1st, 2 for 2nd, 1 for 3rd';
-      return `<div class="panel"><h2>${title}</h2><p>${note}</p>${this.tourTable(true)}${
+      const note = this.tourFinished ? 'Final standings' : last ? 'Only the tied robots play the tiebreak' : '3 points for 1st, 2 for 2nd, 1 for 3rd';
+      const map = `${esc(BB.World.ARENAS[this.world.arena].label)} arena, seed ${this.world.seed}`;
+      return `<div class="panel"><h2>${title}</h2><p>${note} · ${map}</p>${this.tourTable(true)}${
         this.tourFinished ? '' : `<div class="welcome-actions"><button class="primary" data-tour="next">${this.tourRunLabel()}</button></div>`}</div>`;
     }
 
@@ -1622,13 +1624,12 @@
         const on = works(e) && !(own && isExample(e));
         return `<li><label><input type="checkbox" data-player="${e.id}"${on ? ' checked' : ''}${works(e) ? '' : ' disabled'}> <b>${esc(e.compiled.name)}</b><span class="note ${cls}">${note}</span></label></li>`;
       }).join('');
-      const arena = $('#arena-type').value;
       return `<h2 id="tour-title">🏆 Tournament</h2>
         <p>Every ticked robot plays each round, all against all, from new random starting positions. 1st place scores 3 points, 2nd scores 2 and 3rd scores 1. Most points wins.</p>
         <ul class="tour-players">${players || '<li class="muted">No robots yet. Load your .asm files first.</li>'}</ul>
         <div class="tour-options">
           <label>Rounds <select id="tour-rounds">${TOUR_ROUNDS.map((n) => `<option${n === TOUR_DEFAULT ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
-          <label>Arena <select id="tour-arena">${Object.entries(BB.World.ARENAS).map(([key, a]) => `<option value="${key}"${key === arena ? ' selected' : ''}>${esc(a.label)}</option>`).join('')}</select></label>
+          <label>Arena <select id="tour-arena">${Object.entries(BB.World.ARENAS).map(([key, a]) => `<option value="${key}"${key === TOUR_ARENA ? ' selected' : ''}>${esc(a.label)}</option>`).join('')}</select></label>
         </div>
         <div class="welcome-actions"><button id="tour-main" class="primary" data-tour="start">Start tournament</button><button data-tour="close">Cancel</button></div>`;
     }
