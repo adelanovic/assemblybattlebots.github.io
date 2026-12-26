@@ -750,5 +750,107 @@ test('mission code survives switching missions, and Start over works, when the b
   } finally { localStorage.setItem = save; }
 });
 
+/** An app with three robots, playing a tournament. finish(order) ends the round with those ids, best first. */
+function tourApp(rounds = 2) {
+  reset();
+  const app = fakeApp();
+  els['#arena-type'] = fakeEl({ value: 'open' });
+  els['#seed'] = fakeEl({ value: '1' });
+  delete app.resetMatch;
+  Object.assign(app.renderer, { clearEffects() {} });
+  app.updatePanels = () => {};
+  app.select = function (id) { this.selectedId = id; };
+  for (const n of ['A', 'B', 'C']) app.entries.push(app.makeEntry(n + '.asm', n + '\nWAIT'));
+  app.startTournament([1, 2, 3], rounds);
+  app.finish = (order) => {
+    for (const r of app.world.robots) { r.alive = false; r.diedTick = 100 - order.indexOf(r.entryId); }
+    app.world.over = true;
+    app.checkRoundResult();
+    app.checkRoundResult(); // a second look never scores twice
+  };
+  return app;
+}
+const totals = (app) => app.tourStandings().map((s) => s.name + s.points).join(' ');
+
+test('tournament: rounds are scored once, get new seeds, and end with a winner', () => {
+  const app = tourApp(2);
+  assert.strictEqual(app.world.robots.length, 3);
+  app.finish([2, 1, 3]);
+  assert.strictEqual(totals(app), 'B3 A2 C1');
+  const world = app.world;
+  app.resetByHand();
+  assert.strictEqual(app.world, world, 'a scored round is not replayed');
+  els['#seed'].value = 'old';
+  app.toggleRun();
+  assert.strictEqual(app.tour.round, 2);
+  assert.notStrictEqual(app.world, world);
+  assert.match(String(els['#seed'].value), /^\d+$/, 'new seed');
+  assert.ok(!app.running, 'the next round waits for Start');
+  app.finish([2, 3, 1]);
+  assert.strictEqual(totals(app), 'B6 A3 C3');
+  assert.ok(app.tourFinished);
+  app.toggleRun();
+  assert.strictEqual(app.tour.round, 2, 'nothing after the last round');
+});
+
+test('tournament: only the robots tied for first play the tiebreak', () => {
+  const app = tourApp(2);
+  app.finish([1, 2, 3]); app.toggleRun(); app.finish([2, 1, 3]);
+  assert.ok(!app.tourFinished);
+  assert.match(app.tourRunLabel(), /tiebreak/);
+  app.toggleRun();
+  assert.deepStrictEqual(app.world.robots.map((r) => r.entryId), [1, 2]);
+  app.finish([2, 1]);
+  assert.strictEqual(totals(app), 'B8 A7 C2');
+  assert.ok(app.tourFinished);
+});
+
+test('tournament: robots and code are locked until it ends', () => {
+  const app = tourApp();
+  const e = app.entries[0];
+  app.selectedId = e.id;
+  e.draft = 'A\nHALT';
+  app.applyDraft(); app.removeEntry(e.id); app.duplicateEntry(e.id); app.loadFiles([{ name: 'x.asm', size: 9, type: '', text: 'X\nWAIT' }]); app.startMission(BB.MISSIONS[0].id);
+  assert.strictEqual(e.source, 'A\nWAIT');
+  assert.strictEqual(app.entries.length, 3);
+  assert.strictEqual(app.mission, null);
+  assert.match(app.message, /locked/);
+  e.breakpoints.add(2);
+  e.draft = e.source;
+  app.syncDebugger();
+  assert.strictEqual(app.world.robots[0].vm.breakLines, null, 'breakpoints never stop a round');
+  app.endTournament();
+  app.applyDraft();
+  assert.ok(!app.tour && app.entries.every((x) => !x.places));
+  app.duplicateEntry(e.id);
+  assert.strictEqual(app.entries.length, 4, 'unlocked');
+});
+
+test('tournament: scores survive a reload, and a damaged save is dropped', () => {
+  const app = tourApp(3);
+  app.finish([3, 1, 2]);
+  const saved = JSON.parse(store.get('battlebots.roster.v1'));
+  const entries = saved.entries.map((e) => ({ places: App.cleanPlaces(e.places) }));
+  assert.deepStrictEqual({ ...App.cleanTour(saved.tour, entries) }, { rounds: 3, round: 1, scored: true });
+  assert.deepStrictEqual(entries.map((e) => [...e.places]), [[2], [3], [1]]);
+  for (const bad of [null, {}, { rounds: 'x', round: 1 }, { rounds: 3, round: 0 }]) assert.strictEqual(App.cleanTour(bad, entries), null);
+  assert.strictEqual(App.cleanTour(saved.tour, entries.slice(0, 1)), null, 'needs two robots');
+  assert.strictEqual(App.cleanPlaces('no'), null);
+});
+
+test('tournament setup: examples start unticked, and broken robots, copies and unapplied edits are pointed out', () => {
+  reset();
+  const app = fakeApp(), ex = BB.EXAMPLES[0].source;
+  const add = (src, draft) => app.entries.push(app.makeEntry('r.asm', src, { draft }));
+  add(ex); add(ex.replace('Sentinel', 'Totally Mine')); add('Mine\nWAIT'); add('Edited\nWAIT', 'Edited\nHALT'); add('Broken\nMOVE 5');
+  const rows = app.tourSetupHtml().split('<li>').slice(1);
+  const expected = [[/built-in example/, false], [/same code as Sentinel/, true], [/ready/, true], [/unapplied edits/, true], [/has errors/, false]];
+  expected.forEach(([note, ticked], i) => {
+    assert.match(rows[i], note);
+    assert.strictEqual(/ checked/.test(rows[i]), ticked, 'row ' + i);
+  });
+  assert.match(rows[4], / disabled/);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

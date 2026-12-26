@@ -279,5 +279,33 @@ test('assembler: ATAN2 on the name line is recognised as code', () => {
   assert.ok(res.warnings.some((x) => x.line === 1 && /won't run as code/.test(x.message)));
 });
 
+test('tournament: places go by survival, then health, then who lasted longest; equals share', () => {
+  const place = (bots) => BB.tournament.placements({ robots: bots.map(([id, health, diedTick = null]) => ({ id, health, diedTick, alive: diedTick === null })) })
+    .map((p) => p.robot.id + p.place).join(' ');
+  assert.strictEqual(place([['a', 0, 50], ['b', 40], ['c', 0, 90]]), 'b1 c2 a3');
+  assert.strictEqual(place([['a', 30], ['b', 60], ['c', 30], ['d', 0, 5]]), 'b1 a2 c2 d4', 'time limit');
+  assert.strictEqual(place([['a', 0, 70], ['b', 0, 70], ['c', 0, 10]]), 'a1 b1 c3', 'destroyed together');
+});
+
+test('tournament: a real match gives every robot a place, with the winner first', () => {
+  const entries = BB.EXAMPLES.map((ex, id) => { const c = BB.assemble(ex.source); return { id, name: c.name, program: c.program }; });
+  for (let seed = 1; seed <= 5; seed++) {
+    const w = new BB.World({ entries, seed });
+    while (!w.over) w.step();
+    const p = BB.tournament.placements(w);
+    assert.strictEqual(p.length, entries.length);
+    if (w.winner) assert.strictEqual(p[0].robot, w.winner);
+    const deaths = w.log.filter((l) => l.kind === 'death').map((l) => l.tick).reverse();
+    assert.deepStrictEqual(p.filter((x) => !x.robot.alive).map((x) => x.robot.diedTick), deaths, 'latest destroyed first');
+  }
+});
+
+test('tournament: standings add 3/2/1, break ties on 1st places, and share a rank when level', () => {
+  const rows = BB.tournament.standings([
+    { name: 'a', places: [2, 2, 2] }, { name: 'b', places: [1, 1, 4] }, { name: 'c', places: [4, null, 1] }, { name: 'd', places: [1, 4, null] },
+  ]);
+  assert.deepStrictEqual(rows.map((r) => [r.name, r.points, r.wins, r.rank]), [['b', 6, 2, 1], ['a', 6, 0, 2], ['c', 3, 1, 3], ['d', 3, 1, 3]]);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

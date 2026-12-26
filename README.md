@@ -43,6 +43,7 @@ node tools/balance.js 20 --out docs/balance-results.json  # compare arenas, bot 
 | **Highlight mine** | The selected robot's bullets get a white ring and everyone else's are drawn fainter, so you can follow your own shots. On by default. |
 | **Calm effects** | Fewer sparks, casings and smoke so a match is easier to follow. On by default in Simple view or when the computer asks for reduced motion; ticking or unticking it by hand sticks. |
 | **Full screen** (`F`) | Show a match on the whole screen, for a competition or a projector, with Start/Pause, Reset, 🎲 Random seed, 🔊 Music (`M`) and Exit in the corner. Music only plays in full screen, starts off (press 🔊 Music or `M` to turn it on), and the on/off choice is remembered. No robot is singled out: the selection ring and Highlight mine are off. `Esc` leaves, and so does pressing Start with code errors. Not available in missions. If the browser doesn't allow full screen, the arena fills the window instead. |
+| **🏆 Tournament** | Several free-for-all rounds with the same robots, scored automatically. See [Running a tournament](#running-a-tournament). |
 | **⚙ Settings** | Shown in Simple view: reveals Mode, Arena, Seed, Scans, Highlight mine and Calm effects, which are tucked away to keep the toolbar simple for beginners. Untick Simple view to always see them. |
 | **Simple view** | On by default. Plain-language hover help and trace notes, and a CPU inspector that shows only the registers and sensors your program uses. Untick it for every detail. |
 | **🎯 Missions** tab | Short guided challenges, one idea each. See [Missions and Simple view](#missions-and-simple-view). |
@@ -101,6 +102,19 @@ The **🎯 Missions** tab has fifteen short challenges in three units. Each one 
 **Help grows with each failed attempt**, so students stay challenged but never stuck: the first hint is a nudge; after two failed attempts a bigger hint appears that is nearly the answer; after four, **Show me a working answer** reveals a solution with a prompt to type it in themselves. If a program crashes, the attempt ends at once and Simple view explains the crash in plain words (for example "it tried to divide by zero").
 
 While a mission runs, your own robots sit out. Click a robot card or **Exit mission** to return to them. Mission code and progress are saved in the browser. The tests check that every mission's starter code fails and its reference solution passes.
+
+### Running a tournament
+
+**🏆 Tournament** plays several free-for-all rounds with the same robots and keeps the score. It suits an event where each team enters one robot.
+
+1. Load every team's `.asm` file and check that no card shows syntax errors.
+2. Press **🏆 Tournament**. Tick the robots that play (the built-in examples are left out once two of your own are loaded, and a robot with the same code as an example says so), choose the number of rounds and the arena, and press **Start tournament**.
+3. Press `F` for full screen, then **▶ Start round 1**. After each round a scoreboard shows the results and the totals, and **Next round** sets up the next one.
+
+- **Scoring:** 3 points for 1st place, 2 for 2nd and 1 for 3rd. The last robot standing is 1st, the last one destroyed is 2nd, and so on. At the time limit, survivors rank by health. Robots that finish level share the place and each get its points.
+- **Winner:** most points, then most 1st places. If robots are still level after the last round, only those robots play a tiebreak.
+- **Fair rounds:** every round has a new random seed. Robots, code, arena and seed are locked until the tournament ends, breakpoints are ignored, and a scored round can't be replayed. Resetting an unfinished round replays the same match.
+- **Saved:** the scores survive a reload or a closed browser. An unfinished round starts again with the same seed. **End tournament…** (in the 🏆 window) clears the scores and unlocks everything.
 
 ### For teachers
 
@@ -289,6 +303,7 @@ js/core/              pure logic, no DOM: runs in the browser and in Node
   world.js            arena simulation: tick loop, physics, sensors, damage, victory
   examples.js         built-in example robots
   missions.js         guided missions: starter code, goals, pass checks, mission worlds
+  tournament.js       finishing places and points for a tournament
 js/ui/
   explain.js          plain-language help and trace notes for Simple view
   snippets.js         Insert-menu code patterns

@@ -283,8 +283,11 @@
 
     // ------------------------------------------------------------ frame
 
-    /** `paused`: the match is not running, so intention labels are worth reading. */
-    draw(world, selectedEntryId, { paused = false } = {}) {
+    /**
+     * `paused`: the match is not running, so intention labels are worth reading.
+     * `banner`: false leaves out the end-of-match card (a tournament shows its scoreboard instead).
+     */
+    draw(world, selectedEntryId, { paused = false, banner = true } = {}) {
       const ctx = this.ctx;
       if (world !== this.world) { this.world = world; this.floor = null; this.clearEffects(); }
       if (!this.floor) this.floor = this.renderFloor(world);
@@ -319,7 +322,7 @@
 
       if (world.over) {
         if (world.mission && world.mission.result) this.drawMissionCard(ctx, world, now);
-        else this.drawBanner(ctx, world, now);
+        else if (banner) this.drawBanner(ctx, world, now);
       }
       for (const f of this.robotFx.values()) { if (f.flash > 0) f.flash--; if (f.muzzle > 0) f.muzzle--; }
     }

@@ -482,3 +482,43 @@ kbd {
   display: inline-block; padding: 1px 6px; font: 12px var(--mono); color: var(--text);
   background: #232a36; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px;
 }
+
+/* ---------- tournament ---------- */
+.arena-wrap { position: relative; }
+.tour-card { width: min(520px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 32px); overflow: auto; }
+.tour-card .tour-options { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0; }
+.tour-players { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 4px; }
+.tour-players label { display: flex; align-items: baseline; gap: 8px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+.tour-players b { overflow-wrap: anywhere; }
+.tour-players .note { margin-left: auto; font-size: 12px; color: var(--muted); text-align: right; }
+.tour-players .note.bad { color: var(--bad); }
+.tour-players .note.warn { color: var(--warn); }
+.tour-table { width: 100%; border-collapse: collapse; }
+.tour-table th { font-size: 12px; font-weight: 600; color: var(--muted); }
+.tour-table th, .tour-table td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.tour-table :is(th, td):nth-child(2) { text-align: left; overflow-wrap: anywhere; }
+.tour-table .total { font-weight: 700; }
+.tour-table tr.first td { color: var(--warn); }
+.tour-board {
+  position: absolute; inset: 0; display: grid; place-items: center; overflow: auto; padding: 12px;
+  background: rgba(6, 7, 10, .62); animation: tour-in .4s ease-out 1.2s both; /* after the last explosion */
+}
+.tour-board .panel { width: min(620px, 100%); padding: 18px 22px; background: rgba(16, 19, 26, .96); border: 1px solid var(--warn); border-radius: 12px; }
+.tour-board h2 { margin: 0 0 2px; font-size: 24px; overflow-wrap: anywhere; }
+.tour-board p { margin: 0 0 10px; color: var(--muted); }
+.tour-board .welcome-actions { justify-content: center; margin-bottom: 0; }
+body.arena-full .tour-board { font-size: clamp(16px, 2.2vh, 26px); }
+body.arena-full .tour-board .panel { width: min(900px, 80vw); }
+body.arena-full .tour-board h2 { font-size: 1.7em; }
+body.arena-full .tour-board th { font-size: .8em; }
+/* Points so far, beside the arena in full screen. */
+.tour-strip { display: none; }
+body.arena-full .tour-strip {
+  display: block; position: absolute; top: 8px; left: 8px; max-width: 200px; padding: 8px 10px; pointer-events: none;
+  background: rgba(16, 19, 26, .8); border-radius: 8px; font-size: 14px;
+}
+.tour-strip ol { list-style: none; margin: 4px 0 0; padding: 0; }
+.tour-strip li { display: flex; align-items: center; gap: 6px; }
+.tour-strip li span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tour-strip li b { margin-left: auto; padding-left: 8px; }
+@keyframes tour-in { from { opacity: 0; } }

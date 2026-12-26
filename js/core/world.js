@@ -175,6 +175,7 @@
       this.scanRange = 0;       // reach of the last SCAN
       this.threat = blankThreat();
       this.lastHitTick = -1;
+      this.diedTick = null;     // when it was destroyed, for finishing order (tournament.js)
       this.lastScanFx = null;   // { tick, angle, width, found } for rendering
       this.cyclesLastTick = 0;
       this.stats = { shots: 0, hits: 0, damageDealt: 0 };
@@ -699,6 +700,7 @@
       if (source && source !== r) source.stats.damageDealt += amount;
       if (r.health <= 0) {
         r.alive = false;
+        r.diedTick = this.tick;
         r.speed = r.targetSpeed = 0;
         const by = source
           ? (cause === 'wall' ? ` by ${source.name}, shoved into a wall` : ` by ${source.name}`)

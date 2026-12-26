@@ -35,6 +35,10 @@
   const MUSIC = { src: 'audio/futilitybelt.mp3' };
   const MUSIC_KEY = 'battlebots.music';
   const LAYOUT_KEY = 'battlebots.layout.v1';
+  const TOUR_ROUNDS = [3, 5, 10, 15, 20]; // choices for a tournament's length
+  const TOUR_DEFAULT = 10;
+  const randomSeed = () => 1 + Math.floor(Math.random() * 99999);
+  const ordinal = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 
   /** Registers (sorted) and sensors (in order of first use) a program refers to. */
   function usedByProgram(program) {
@@ -232,6 +236,9 @@
       this.mission = null;      // the mission being played (from BB.MISSIONS), or null
       this.missionEntry = null; // its code, shaped like a roster entry but not in the roster
       this.missionState = { done: [], code: {}, fails: {} };
+      // The tournament being played, or null: { rounds, round (from 1), scored }. A round past `rounds`
+      // is a tiebreak. Each player's results are in its roster entry: places[i] is where it came in round i + 1.
+      this.tour = null;
 
       this.renderer = new BB.Renderer($('#arena'));
       this.fitArena();
@@ -306,7 +313,7 @@
 
     duplicateEntry(id) {
       const e = this.entry(id);
-      if (!e) return;
+      if (!e || this.tourLocked()) return;
       const copy = this.addEntry(e.filename, e.source, { select: false, draft: e.draft, breakpoints: [...e.breakpoints], keepName: e.keepName });
       // keep the copy next to the original
       this.entries.splice(this.entries.indexOf(copy), 1);
@@ -325,14 +332,14 @@
       else this.resetMatch();
     }
 
-    /** Seed, arena and mode don't apply to missions: grey them out while one is played. */
+    /** Seed, arena and mode don't apply to missions and are fixed in a tournament: grey them out then. */
     updateMatchSettings() {
-      const off = !!this.mission;
+      const off = !!this.mission || !!this.tour;
       for (const sel of ['#seed', '#btn-dice', '#arena-type', '#mode-type']) {
         const el = $(sel);
         if (!el || el.disabled === off) continue;
         el.disabled = off;
-        if (off) el.setAttribute('title', 'Missions pick their own arena. Exit the mission to change this.');
+        if (off) el.setAttribute('title', this.tour ? 'Locked during a tournament.' : 'Missions pick their own arena. Exit the mission to change this.');
         else if (sel === '#btn-dice') el.setAttribute('title', 'Random seed');
         else el.removeAttribute('title');
       }
@@ -389,7 +396,7 @@
 
     removeEntry(id) {
       const e = this.entry(id);
-      if (!e) return;
+      if (!e || this.tourLocked()) return;
       if (!confirm(`Remove "${e.compiled.name}" from the roster? Save it first if you want to keep the code.`)) return;
       this.entries = this.entries.filter((x) => x.id !== id);
       if (this.selectedId === id) this.select(this.entries.length ? this.entries[0].id : null);
@@ -406,7 +413,7 @@
       if (this.mission) { this.resetMission(); return; }
       const seed = cleanSeed($('#seed').value);
       const valid = this.entries.filter((e) => !e.compiled.errors.length);
-      const playing = this.teamSize ? valid.filter((e) => e.team) : valid;
+      const playing = this.tour ? this.tourPlayers() : this.teamSize ? valid.filter((e) => e.team) : valid;
       for (const e of this.entries) e.runningSource = playing.includes(e) ? e.source : null;
       this.world = new BB.World({
         entries: playing.map((e) => ({
@@ -474,6 +481,7 @@
      * when the editor's code has syntax errors, so nothing runs.
      */
     applyPendingEdits() {
+      if (this.tour) return true; // the code each robot entered with plays every round
       const e = this.selected;
       if (!e || e.draft === e.source) return true;
       if (this.compile(e.draft).errors.length) {
@@ -487,6 +495,7 @@
     }
 
     toggleRun() {
+      if (this.tour && this.tour.scored) { this.nextRound(); return; }
       if (!this.running && !this.applyPendingEdits()) return;
       if (this.world.over) this.resetMatch();
       if (!this.world.robots.length) {
@@ -501,6 +510,7 @@
     }
 
     stepOnce() {
+      if (this.tour && this.tour.scored) { this.flash('This round is over. Press Next round.'); return; }
       if (!this.applyPendingEdits()) return;
       if (this.world.over) {
         this.flash(this.mission ? 'This attempt is over. Press ▶ Try again, or R to reset and then Step.'
@@ -515,6 +525,7 @@
       this.world.step();
       this.checkBreakpoint();
       this.checkMissionResult();
+      this.checkRoundResult();
       this.updatePanels(true);
     }
 
@@ -528,7 +539,8 @@
         const e = this.entry(r.entryId);
         // Breakpoints follow the draft as it is edited, so they only apply while it matches the running code.
         // Full screen is the competition view: nobody sees the code there, so the match never stops for them.
-        r.vm.breakLines = !this.arenaFull && e && e.breakpoints.size > 0 && e.runningSource === e.source && e.draft === e.source ? e.breakpoints : null;
+        // Nor in a tournament, where stopping (which costs the robot the rest of its tick) would change the result.
+        r.vm.breakLines = !this.arenaFull && !this.tour && e && e.breakpoints.size > 0 && e.runningSource === e.source && e.draft === e.source ? e.breakpoints : null;
         // A robot that can stop at a breakpoint records too: stopping shows its code, and its last tick with it.
         if (r.entryId !== this.selectedId && !r.vm.breakLines) r.vm.trace = null;
         else if (!r.vm.trace) r.vm.trace = [];
@@ -610,6 +622,7 @@
         }
         if (this.world.over) this.running = false;
         this.checkMissionResult();
+        this.checkRoundResult();
       }
       // While paused, little moves (the selection ring), so 15 frames a second is plenty and saves
       // battery on school laptops. But for 2 s after it stops (the match ended, or Pause), keep full
@@ -619,7 +632,7 @@
         this.lastDrawTime = now;
         this.renderer.addEvents(this.world.drainEvents());
         // Full screen is for watching a match: no robot is singled out (selection ring, Highlight mine).
-        this.renderer.draw(this.world, this.arenaFull ? null : this.selectedId, { paused: !this.running });
+        this.renderer.draw(this.world, this.arenaFull ? null : this.selectedId, { paused: !this.running, banner: !this.tour });
       }
       if (performance.now() - this.lastPanelUpdate > 100) this.updatePanels(false);
     }
@@ -666,7 +679,7 @@
 
     applyDraft() {
       const e = this.selected;
-      if (!e) return;
+      if (!e || this.tourLocked()) return;
       const compiled = this.compile(e.draft);
       if (compiled.errors.length) {
         this.checkDraft();
@@ -740,7 +753,7 @@
 
     loadFiles(files) {
       const all = [...files];
-      if (!all.length) return;
+      if (!all.length || this.tourLocked()) return;
       const isText = (f) => /\.(asm|txt)$/i.test(f.name) || !f.type || f.type.startsWith('text');
       const skipped = {
         unsupported: all.filter((f) => !isText(f)).map((f) => f.name),
@@ -813,6 +826,7 @@
       $('#tick').textContent = w ? w.tick : 0;
       const runBtn = $('#btn-run');
       runBtn.textContent = this.running ? '❚❚ Pause' : (w && w.over ? (this.mission ? '▶ Try again' : '▶ Rematch') : '▶ Start');
+      if (this.tour && !this.running) runBtn.textContent = this.tourRunLabel();
       $('#fs-run').textContent = runBtn.textContent;
       $('#btn-fullscreen').hidden = !!this.mission;
       if (this.mission) this.setArenaFull(false);
@@ -833,6 +847,7 @@
       const fsStatus = this.arenaFull && w && w.over ? status : '';
       if ($('#fs-status').textContent !== fsStatus) $('#fs-status').textContent = fsStatus;
       this.updateMatchSettings();
+      this.updateTournament();
       this.updateRosterLive();
       this.updateDebug();
       this.updateLog(force);
@@ -901,6 +916,8 @@
           text = `✗ ${e.compiled.errors.length} syntax error${e.compiled.errors.length > 1 ? 's' : ''}`; cls = 'bad';
         } else if (!r && this.mission) {
           text = 'Waiting: mission in progress'; cls = 'muted';
+        } else if (!r && this.tour) {
+          text = e.places ? 'Out of the tiebreak' : 'Not in this tournament'; cls = 'muted';
         } else if (!r && this.teamSize && !e.team) {
           text = 'On the bench'; cls = 'muted';
         } else if (!r) {
@@ -1430,6 +1447,215 @@
       return null;
     }
 
+    // ------------------------------------------------------------ tournament
+
+    /** True (with a message) while a tournament is on: robots and code stay as they were entered. */
+    tourLocked() {
+      if (!this.tour) return false;
+      this.flash('Robots and code are locked during a tournament, so every round is fair. To change them, open 🏆 Tournament and end it.', 6000);
+      return true;
+    }
+
+    /** The robots in the tournament with their results, best first. */
+    tourStandings() {
+      return BB.tournament.standings(this.entries.filter((e) => e.places).map((e) => {
+        const r = this.robotFor(e.id);
+        return { entry: e, name: r ? r.name : e.compiled.name, color: r ? r.color : '#444', places: e.places };
+      }));
+    }
+
+    /** Entries that play the current round: everyone, or in a tiebreak only those tied for first. */
+    tourPlayers() {
+      const { round, rounds } = this.tour;
+      if (round <= rounds) return this.entries.filter((e) => e.places);
+      return this.entries.filter((e) => e.places && e.places[round - 1] !== null
+        && (e.places.length >= round || this.tourLeaders().includes(e)));
+    }
+
+    tourLeaders() { return this.tourStandings().filter((row) => row.rank === 1).map((row) => row.entry); }
+
+    /** Every round is played and one robot is ahead of the rest. */
+    get tourFinished() {
+      const t = this.tour;
+      return !!t && t.scored && t.round >= t.rounds && this.tourLeaders().length === 1;
+    }
+
+    tourRoundName() {
+      const { round, rounds } = this.tour;
+      return round > rounds ? 'Tiebreak' : `Round ${round} of ${rounds}`;
+    }
+
+    tourRunLabel() {
+      const t = this.tour;
+      if (this.tourFinished) return '🏆 Finished';
+      if (t.scored) return t.round >= t.rounds ? '▶ Play tiebreak' : '▶ Next round';
+      return this.world && this.world.tick > 0 ? '▶ Resume' : t.round > t.rounds ? '▶ Start tiebreak' : `▶ Start round ${t.round}`;
+    }
+
+    /** Begin a tournament with the robots `ids`, which must all assemble. */
+    startTournament(ids, rounds) {
+      const players = this.entries.filter((e) => ids.includes(e.id) && !e.compiled.errors.length);
+      if (players.length < 2) { this.flash('A tournament needs at least 2 working robots.'); return false; }
+      if (this.mission) this.exitMission();
+      this.mode = 'ffa';
+      $('#mode-type').value = 'ffa';
+      for (const e of this.entries) e.places = players.includes(e) ? [] : null;
+      this.tour = { rounds, round: 1, scored: false };
+      if (!this.selected || !this.entries.includes(this.selected)) this.select(players[0].id);
+      this.beginRound();
+      this.flash('Round 1 is ready. Press F for full screen, then ▶ Start.', 6000);
+      return true;
+    }
+
+    /** Fresh starting positions for the current round. The seed is saved, so a reload replays the same round. */
+    beginRound() {
+      $('#seed').value = String(randomSeed());
+      this.persist();
+      this.resetMatch();
+    }
+
+    nextRound() {
+      if (this.tourFinished) { this.flash('The tournament is over. To start another, leave full screen and open 🏆 Tournament.'); return; }
+      this.tour.round++;
+      this.tour.scored = false;
+      this.beginRound();
+    }
+
+    /** Once per round, when its match ends: save where every robot finished. */
+    checkRoundResult() {
+      if (!this.tour || this.tour.scored || !this.world.over) return;
+      const placed = new Map(BB.tournament.placements(this.world).map((p) => [p.robot.entryId, p.place]));
+      for (const e of this.entries) if (e.places) e.places.push(placed.get(e.id) || null);
+      this.tour.scored = true;
+      this.running = false;
+      this.persist();
+    }
+
+    endTournament() {
+      const played = this.entries.some((e) => e.places && e.places.length);
+      if (played && !confirm('End the tournament? Its scores will be cleared. Your robots stay.')) return;
+      this.tour = null;
+      for (const e of this.entries) e.places = null;
+      this.rosterChanged();
+      this.showTournament(false);
+      this.flash('Tournament ended. Robots and code are unlocked.');
+    }
+
+    /** ↺ Reset and R: a round that is already scored can't be played again for more points. */
+    resetByHand() {
+      if (this.tour && this.tour.scored) this.flash('This round is already scored. Press Next round.');
+      else this.resetMatch();
+    }
+
+    /** Standings as a table; `latest` adds each robot's result in the round just played. */
+    tourTable(latest) {
+      const { pointsFor } = BB.tournament;
+      const row = (s) => {
+        const place = s.places[s.places.length - 1];
+        const now = !latest ? '' : `<td>${place ? `${ordinal(place)} · +${pointsFor(place)}` : '–'}</td>`;
+        return `<tr class="${s.rank === 1 && s.points ? 'first' : ''}"><td>${s.rank}</td><td><span class="swatch" style="display:inline-block;background:${s.color}"></span> ${esc(s.name)}</td>${now}<td>${s.wins}</td><td class="total">${s.points}</td></tr>`;
+      };
+      return `<table class="tour-table"><thead><tr><th scope="col">#</th><th scope="col">Robot</th>${latest ? '<th scope="col">This round</th>' : ''}<th scope="col">1st places</th><th scope="col">Points</th></tr></thead><tbody>${this.tourStandings().map(row).join('')}</tbody></table>`;
+    }
+
+    /** The scoreboard over the arena after a round. */
+    tourBoardHtml() {
+      const t = this.tour, leaders = this.tourLeaders(), last = t.round >= t.rounds;
+      const nameOf = (e) => this.tourStandings().find((s) => s.entry === e).name;
+      const title = this.tourFinished ? `🏆 ${esc(nameOf(leaders[0]))} wins the tournament!`
+        : last ? `Tied for first: ${leaders.map((e) => esc(nameOf(e))).join(' and ')}` : `${this.tourRoundName()}: results`;
+      const note = this.tourFinished ? 'Final standings' : last ? 'Only the tied robots play the tiebreak.' : '3 points for 1st, 2 for 2nd, 1 for 3rd';
+      return `<div class="panel"><h2>${title}</h2><p>${note}</p>${this.tourTable(true)}${
+        this.tourFinished ? '' : `<div class="welcome-actions"><button class="primary" data-tour="next">${this.tourRunLabel()}</button></div>`}</div>`;
+    }
+
+    /** The scoreboard, the points beside a full-screen arena, and the toolbar button. Rebuilt only on change. */
+    updateTournament() {
+      const t = this.tour, set = (sel, html) => {
+        const el = $(sel);
+        el.hidden = !html;
+        if (el.tourHtml === html) return;
+        el.tourHtml = html;
+        el.innerHTML = html;
+      };
+      set('#tour-board', t && t.scored ? this.tourBoardHtml() : '');
+      set('#tour-strip', t && !t.scored ? `<b>${this.tourRoundName()}</b><ol>${this.tourStandings().map((s) =>
+        `<li><span class="swatch" style="background:${s.color}"></span><span>${esc(s.name)}</span><b>${s.points}</b></li>`).join('')}</ol>` : '');
+      const label = t ? `🏆 ${this.tourRoundName()}` : '🏆 Tournament';
+      if ($('#btn-tournament').textContent !== label) $('#btn-tournament').textContent = label;
+      $('#fs-dice').hidden = !!t;
+    }
+
+    /** The tournament dialog: choose robots and rounds, or see the standings and end it. */
+    showTournament(open) {
+      const box = $('#tournament');
+      if (!open) {
+        box.hidden = true;
+        $('#btn-tournament').blur();
+        return;
+      }
+      if (this.running) this.toggleRun(); // the match waits while the dialog covers it
+      $('#tour-card').innerHTML = this.tour ? this.tourStatusHtml() : this.tourSetupHtml();
+      box.hidden = false;
+      $('#tour-main').focus();
+    }
+
+    tourStatusHtml() {
+      return `<h2 id="tour-title">🏆 Tournament: ${this.tourRoundName()}</h2>${this.tourTable(false)}
+        <p class="muted">Robots and code are locked until the tournament ends. Scores are saved in this browser.</p>
+        <div class="welcome-actions"><button id="tour-main" class="primary" data-tour="close">Back to the match</button>
+          <button data-tour="end">End tournament…</button></div>`;
+    }
+
+    tourSetupHtml() {
+      const isExample = (e) => BB.EXAMPLES.some((ex) => ex.source === e.source);
+      const works = (e) => !e.compiled.errors.length;
+      // A renamed or repainted example is allowed, but the organizer should know.
+      const examples = BB.EXAMPLES.map((ex) => this.compile(ex.source));
+      const copyOf = (e) => examples.find((ex) => sameInstructions(ex.program, e.compiled.program));
+      // Teams' own robots are ticked; the built-in examples only when there aren't two of those.
+      const own = this.entries.filter((e) => works(e) && !isExample(e)).length >= 2;
+      const players = this.entries.map((e) => {
+        const [note, cls] = !works(e) ? ['has errors, can\'t play', 'bad']
+          : e.draft !== e.source ? ['unapplied edits won\'t be used', 'warn'] : isExample(e) ? ['built-in example', '']
+          : copyOf(e) ? [`same code as ${esc(copyOf(e).name)}`, 'warn'] : ['ready', ''];
+        const on = works(e) && !(own && isExample(e));
+        return `<li><label><input type="checkbox" data-player="${e.id}"${on ? ' checked' : ''}${works(e) ? '' : ' disabled'}> <b>${esc(e.compiled.name)}</b><span class="note ${cls}">${note}</span></label></li>`;
+      }).join('');
+      const arena = $('#arena-type').value;
+      return `<h2 id="tour-title">🏆 Tournament</h2>
+        <p>Every ticked robot plays each round, all against all, from new random starting positions. 1st place scores 3 points, 2nd scores 2 and 3rd scores 1. Most points wins.</p>
+        <ul class="tour-players">${players || '<li class="muted">No robots yet. Load your .asm files first.</li>'}</ul>
+        <div class="tour-options">
+          <label>Rounds <select id="tour-rounds">${TOUR_ROUNDS.map((n) => `<option${n === TOUR_DEFAULT ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+          <label>Arena <select id="tour-arena">${Object.entries(BB.World.ARENAS).map(([key, a]) => `<option value="${key}"${key === arena ? ' selected' : ''}>${esc(a.label)}</option>`).join('')}</select></label>
+        </div>
+        <div class="welcome-actions"><button id="tour-main" class="primary" data-tour="start">Start tournament</button><button data-tour="close">Cancel</button></div>`;
+    }
+
+    tournamentAction(action) {
+      if (action === 'close') this.showTournament(false);
+      else if (action === 'end') this.endTournament();
+      else if (action === 'next') this.toggleRun();
+      else if (action === 'start') {
+        const ids = [...document.querySelectorAll('#tour-card [data-player]')].filter((x) => x.checked).map((x) => Number(x.dataset.player));
+        $('#arena-type').value = $('#tour-arena').value;
+        if (this.startTournament(ids, Number($('#tour-rounds').value))) this.showTournament(false);
+      }
+    }
+
+    /** A saved tournament, or null when the save is damaged or its robots are gone. */
+    static cleanTour(t, entries) {
+      const count = (n, max) => Number.isInteger(n) && n >= 1 && n <= max;
+      if (!t || !count(t.rounds, 100) || !count(t.round, 1000) || entries.filter((e) => e.places).length < 2) return null;
+      return { rounds: t.rounds, round: t.round, scored: !!t.scored };
+    }
+
+    /** Saved finishing places (null = sat out that round), or null for a robot that isn't in the tournament. */
+    static cleanPlaces(places) {
+      return Array.isArray(places) ? places.map((n) => (Number.isInteger(n) && n > 0 ? n : null)) : null;
+    }
+
     // ------------------------------------------------------------ missions
 
     /**
@@ -1439,7 +1665,7 @@
      */
     startMission(id, { focus = false } = {}) {
       const def = BB.MISSIONS.find((m) => m.id === id);
-      if (!def) return;
+      if (!def || this.tourLocked()) return;
       this.persist(); // keep the current mission's latest edits before switching
       const n = BB.MISSIONS.indexOf(def) + 1;
       const { source, draft, breakpoints } = this.missionCodeFor(def);
@@ -1612,8 +1838,9 @@
           mode: this.mode,
           simple: this.simple,
           focus: this.renderer.focus,
+          tour: this.tour,
           calm: this.calmChoice, // null: not chosen by hand, so it follows Simple view
-          entries: this.entries.map((e) => ({ filename: e.filename, keepName: !!e.keepName, source: e.source, draft: e.draft, team: e.team, breakpoints: [...e.breakpoints] })),
+          entries: this.entries.map((e) => ({ filename: e.filename, keepName: !!e.keepName, source: e.source, draft: e.draft, team: e.team, places: e.places || null, breakpoints: [...e.breakpoints] })),
         }));
         localStorage.setItem(MISSION_KEY, JSON.stringify(this.missionState));
       } catch (_) {
@@ -1664,9 +1891,12 @@
         for (const raw of saved.entries) {
           const entry = App.cleanSavedEntry(raw);
           if (!entry) continue; // damaged: nothing to restore
-          this.addEntry(entry.filename, entry.source, { select: false, draft: entry.draft, team: entry.team, breakpoints: entry.breakpoints, keepName: App.savedKeepName(raw) });
+          const added = this.addEntry(entry.filename, entry.source, { select: false, draft: entry.draft, team: entry.team, breakpoints: entry.breakpoints, keepName: App.savedKeepName(raw) });
+          if (!added.compiled.errors.length) added.places = App.cleanPlaces(raw.places);
         }
       }
+      this.tour = App.cleanTour(saved && saved.tour, this.entries);
+      if (!this.tour) for (const e of this.entries) e.places = null;
       // First visit, an emptied roster, or a save too damaged to use: start with the examples.
       if (!this.entries.length) {
         for (const ex of BB.EXAMPLES) this.addEntry(ex.file, ex.source, { select: false });
@@ -1679,8 +1909,8 @@
     bindControls() {
       $('#btn-run').onclick = () => this.toggleRun();
       $('#btn-step').onclick = () => this.stepOnce();
-      $('#btn-reset').onclick = () => this.resetMatch();
-      $('#btn-dice').onclick = $('#fs-dice').onclick = () => { $('#seed').value = 1 + Math.floor(Math.random() * 99999); this.rosterChanged(); };
+      $('#btn-reset').onclick = () => this.resetByHand();
+      $('#btn-dice').onclick = $('#fs-dice').onclick = () => { $('#seed').value = randomSeed(); this.rosterChanged(); };
       // The box shows the seed the match really uses: 0, -5 or a blank box becomes 1.
       $('#seed').onchange = () => { $('#seed').value = String(cleanSeed($('#seed').value)); this.rosterChanged(); };
       const arenaSel = $('#arena-type');
@@ -1751,7 +1981,7 @@
       $('#btn-fullscreen').onclick = () => this.setArenaFull(!this.arenaFull);
       $('#fs-exit').onclick = () => this.setArenaFull(false);
       $('#fs-run').onclick = () => this.toggleRun();
-      $('#fs-reset').onclick = () => this.resetMatch();
+      $('#fs-reset').onclick = () => this.resetByHand();
       $('#fs-music').onclick = () => this.setMusicOn(!this.musicOn);
       // Off until someone turns it on: a lab full of laptops shouldn't all start playing at once.
       try { this.musicOn = localStorage.getItem(MUSIC_KEY) === 'on'; } catch (_) { this.musicOn = false; }
@@ -1761,6 +1991,13 @@
         if (document.fullscreenElement) this.nativeFull = true;
         else if (this.nativeFull) { this.nativeFull = false; this.setArenaFull(false); }
       });
+      $('#btn-tournament').onclick = () => this.showTournament(true);
+      for (const sel of ['#tournament', '#tour-board']) {
+        $(sel).addEventListener('click', (ev) => {
+          const b = ev.target.closest('[data-tour]');
+          if (b) this.tournamentAction(b.dataset.tour);
+        });
+      }
       $('#btn-help').onclick = () => this.showShortcuts(true);
       $('#shortcuts-close').onclick = () => this.showShortcuts(false);
       $('#shortcuts').addEventListener('click', (ev) => { if (ev.target.id === 'shortcuts') this.showShortcuts(false); });
@@ -1786,7 +2023,7 @@
       });
       this.editor.onGutterClick((line) => this.toggleBreakpoint(line));
 
-      $('#btn-new').onclick = () => { this.addEntry('newbot.asm', BB.NEW_ROBOT_TEMPLATE); this.persist(); this.resetMatch(); this.editor.focus(); };
+      $('#btn-new').onclick = () => { if (this.tourLocked()) return; this.addEntry('newbot.asm', BB.NEW_ROBOT_TEMPLATE); this.persist(); this.resetMatch(); this.editor.focus(); };
       $('#btn-load').onclick = () => $('#file-input').click();
       $('#file-input').onchange = (ev) => { this.loadFiles(ev.target.files); ev.target.value = ''; };
 
@@ -1796,7 +2033,7 @@
       actionSelect(exSel, () => {
         const ex = BB.EXAMPLES[Number(exSel.value)];
         exSel.value = '';
-        if (!ex) return;
+        if (!ex || this.tourLocked()) return;
         this.addEntry(ex.file, ex.source);
         this.persist();
         this.resetMatch();
@@ -1896,6 +2133,11 @@
           trapTab($('#shortcuts'));
           return;
         }
+        if (!$('#tournament').hidden) {
+          if (ev.key === 'Escape') { ev.preventDefault(); this.showTournament(false); }
+          trapTab($('#tournament'));
+          return;
+        }
         if (!inField && isHelpKey(ev)) { ev.preventDefault(); this.showShortcuts(true); }
         else if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') { ev.preventDefault(); this.applyDraft(); }
         else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') { ev.preventDefault(); this.saveFile(); }
@@ -1910,7 +2152,7 @@
           // A stray "r" shouldn't wipe a long match; the Reset button never asks. Not in full screen:
           // a confirm box makes the browser leave full screen, ending the competition view.
           const long = this.world && !this.world.over && this.world.tick > 600 && !this.arenaFull;
-          if (!long || confirm('Reset the match? It will start again from the beginning.')) this.resetMatch();
+          if (!long || confirm('Reset the match? It will start again from the beginning.')) this.resetByHand();
         }
       });
 
