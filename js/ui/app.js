@@ -37,6 +37,7 @@
   const LAYOUT_KEY = 'battlebots.layout.v1';
   const TOUR_ROUNDS = [3, 5, 10, 15, 20]; // choices for a tournament's length
   const TOUR_DEFAULT = 10;
+  const TOUR_OVER = 'The tournament is over. Press New tournament on the scoreboard to play again.';
   const TOUR_INTRO = 2000;  // ms the robots hold still at the start of a round, so the crowd can find theirs
   const TOUR_WAIT = 11200;  // ms the scoreboard stays up when rounds play automatically (it takes 1.2 s to appear)
   const TOUR_ARENA = 'random'; // a new map every round, so no robot is built around one map
@@ -530,8 +531,14 @@
       this.updatePanels(true);
     }
 
+    /** A click on Start / Next round. The second half of a double-click on Next round doesn't pause the new round. */
+    clickRun(ev) {
+      if (ev && ev.detail > 1 && this.tourIntro != null) return;
+      this.toggleRun();
+    }
+
     stepOnce() {
-      if (this.tour && this.tour.scored) { this.flash('This round is over. Press Next round.'); return; }
+      if (this.tour && this.tour.scored) { this.flash(this.tourFinished ? TOUR_OVER : 'This round is over. Press Next round.'); return; }
       this.tourIntro = null;
       if (!this.applyPendingEdits()) return;
       if (this.world.over) {
@@ -1270,6 +1277,7 @@
     /** Music on/off (full screen only), remembered in this browser. */
     setMusicOn(on) {
       this.musicOn = on;
+      this.songs = null; // songs that failed get another chance
       try { localStorage.setItem(MUSIC_KEY, on ? 'on' : 'off'); } catch (_) { /* fine: resets next visit */ }
       this.showMusicButton();
       this.updateMusic();
@@ -1277,7 +1285,6 @@
 
     showMusicButton() {
       const b = $('#fs-music');
-      b.hidden = !!this.musicMissing;
       b.textContent = this.musicOn ? '🔊 Music' : '🔇 Music';
       b.setAttribute('aria-pressed', String(!!this.musicOn));
       b.title = `${this.musicOn ? 'Turn the music off' : 'Turn the music on'} (M)`;
@@ -1285,22 +1292,19 @@
 
     /**
      * The soundtrack plays only in full screen (the competition view), fading in and out.
-     * A song is only downloaded when its turn comes; if none can be loaded, the button hides.
+     * A song is only downloaded when its turn comes. One that fails is skipped; the next round, or
+     * switching music on, tries them all again (the Wi-Fi may be back).
      */
     updateMusic() {
-      const want = !!this.arenaFull && this.musicOn && !this.musicMissing;
+      const want = !!this.arenaFull && this.musicOn;
       if (want && !this.music) {
         // One player for every song: iPads only let a player start by itself once a tap has started it.
         const player = this.music = new Audio(this.nextSong());
         player.volume = 0;
         this.musicLevel = 0;
-        player.addEventListener('ended', () => { player.src = this.nextSong(); this.updateMusic(); });
+        player.addEventListener('ended', () => { if (this.music !== player) return; player.src = this.nextSong(); this.updateMusic(); });
         player.addEventListener('error', () => {
-          this.songs = this.songs.filter((src) => src !== this.song); // missing or unplayable: skip it from now on
-          if (this.songs.length) { player.src = this.nextSong(); this.updateMusic(); return; }
-          this.musicMissing = true;
-          this.music = null;
-          this.showMusicButton();
+          if (this.music === player) this.songFailed();
         });
       }
       const audio = this.music;
@@ -1327,6 +1331,16 @@
           } else if (!want) audio.pause();
         }
       }, 50);
+    }
+
+    /** The current song couldn't be loaded: try another, or give up until the next round or press of the button. */
+    songFailed() {
+      this.songs = (this.songs || SONGS).filter((src) => src !== this.song);
+      if (this.songs.length) { this.music.src = this.nextSong(); this.updateMusic(); return; }
+      clearInterval(this.musicFade);
+      this.songs = this.music = null;
+      this.songChanging = false;
+      if (this.arenaFull && this.musicOn) this.flash('The music couldn\'t load. Check the internet connection, then press Music twice to try again.', 6000);
     }
 
     /** The last round of a tournament, but not a tiebreak after it: time for FINAL_SONG (if it could be loaded). */
@@ -1362,7 +1376,9 @@
 
     /** Fade to the next song, if one is playing. */
     changeSong() {
-      if (!this.music || this.music.paused) return;
+      this.songs = null; // songs that failed get another chance
+      if (!this.music) { this.updateMusic(); return; }
+      if (this.music.paused) return;
       this.songChanging = true;
       this.updateMusic();
     }
@@ -1591,7 +1607,8 @@
       this.tour = { rounds, round: 1, scored: false, auto };
       if (!this.selected || !this.entries.includes(this.selected)) this.select(players[0].id);
       this.beginRound();
-      this.flash('Round 1 is ready. Press F for full screen, then ▶ Start.', 6000);
+      if (this.wrongSong()) this.changeSong(); // started from the final scoreboard: its song is over
+      this.flash(this.arenaFull ? 'Round 1 is ready. Press ▶ Start.' : 'Round 1 is ready. Press F for full screen, then ▶ Start.', 6000);
       return true;
     }
 
@@ -1604,7 +1621,7 @@
 
     /** Set up the next round. It starts by itself after a short hold, so each round is one click. */
     nextRound() {
-      if (this.tourFinished) { this.flash('The tournament is over. To start another, leave full screen and open 🏆 Tournament.'); return; }
+      if (this.tourFinished) { this.flash(TOUR_OVER); return; }
       this.tour.round++;
       this.tour.scored = false;
       this.beginRound();
@@ -1659,6 +1676,24 @@
       this.startCountdown();
     }
 
+    /**
+     * New tournament on the final scoreboard: the same robots, rounds and arena, from 0 points. It asks
+     * by changing its own label, since a confirm box would make the browser leave full screen.
+     */
+    playAgain() {
+      if (!this.tourFinished) return;
+      if (!this.askedAgain) {
+        this.askedAgain = true;
+        clearTimeout(this.againTimer);
+        this.againTimer = setTimeout(() => { this.askedAgain = false; }, 6000);
+      } else {
+        this.askedAgain = false;
+        const { rounds, auto } = this.tour;
+        this.startTournament(this.entries.filter((e) => e.places).map((e) => e.id), rounds, auto);
+      }
+      this.updatePanels(true);
+    }
+
     endTournament() {
       const played = this.entries.some((e) => e.places && e.places.length);
       if (played && !confirm('End the tournament? Its scores will be cleared. Your robots stay.')) return;
@@ -1672,7 +1707,7 @@
 
     /** ↺ Reset and R: a round that is already scored can't be played again for more points. */
     resetByHand() {
-      if (this.tour && this.tour.scored) this.flash('This round is already scored. Press Next round.');
+      if (this.tour && this.tour.scored) this.flash(this.tourFinished ? TOUR_OVER : 'This round is already scored. Press Next round.');
       else this.resetMatch();
     }
 
@@ -1696,7 +1731,9 @@
       const note = this.tourFinished ? 'Final standings' : last ? 'Only the tied robots play the tiebreak' : '3 points for 1st, 2 for 2nd, 1 for 3rd';
       const map = `${esc(BB.World.ARENAS[this.world.arena].label)} arena, seed ${this.world.seed}`;
       return `<div class="panel"><h2>${title}</h2><p>${note} · ${map}</p>${this.tourTable(true)}${
-        this.tourFinished ? '' : `<div class="welcome-actions"><button class="primary" data-tour="next"></button>${
+        this.tourFinished ? `<div class="welcome-actions"><button class="primary" data-tour="again">${this.askedAgain ? 'Clear these scores and start over?' : '🏆 New tournament'}</button>${
+          this.arenaFull ? '<button data-tour="leave">Exit full screen</button>' : ''}</div>`
+        : `<div class="welcome-actions"><button class="primary" data-tour="next"></button>${
           this.tourWait != null ? '<button data-tour="hold">❚❚ Pause</button>' : ''}</div>`}</div>`;
     }
 
@@ -1719,6 +1756,7 @@
       const label = t ? `🏆 ${this.tourRoundName()}` : '🏆 Tournament';
       if ($('#btn-tournament').textContent !== label) $('#btn-tournament').textContent = label;
       $('#fs-dice').hidden = !!t;
+      $('#fs-run').hidden = $('#fs-reset').hidden = this.tourFinished; // nothing left for them to do: see the scoreboard's buttons
     }
 
     /** The tournament dialog: choose robots and rounds, or see the standings and end it. */
@@ -1778,6 +1816,8 @@
       else if (action === 'end') this.endTournament();
       else if (action === 'next') this.toggleRun();
       else if (action === 'hold') this.holdCountdown();
+      else if (action === 'again') this.playAgain();
+      else if (action === 'leave') this.setArenaFull(false);
       else if (action === 'start') {
         const ids = [...document.querySelectorAll('#tour-card [data-player]')].filter((x) => x.checked).map((x) => Number(x.dataset.player));
         $('#arena-type').value = $('#tour-arena').value;
@@ -2056,7 +2096,7 @@
     // ------------------------------------------------------------ wiring
 
     bindControls() {
-      $('#btn-run').onclick = () => this.toggleRun();
+      $('#btn-run').onclick = $('#fs-run').onclick = (ev) => this.clickRun(ev);
       $('#btn-step').onclick = () => this.stepOnce();
       $('#btn-reset').onclick = () => this.resetByHand();
       $('#btn-dice').onclick = $('#fs-dice').onclick = () => { $('#seed').value = randomSeed(); this.rosterChanged(); };
@@ -2129,7 +2169,6 @@
       // Shortcuts list: the ? button or key; Close, Esc or a click outside the card closes it.
       $('#btn-fullscreen').onclick = () => this.setArenaFull(!this.arenaFull);
       $('#fs-exit').onclick = () => this.setArenaFull(false);
-      $('#fs-run').onclick = () => this.toggleRun();
       $('#fs-reset').onclick = () => this.resetByHand();
       $('#fs-music').onclick = () => this.setMusicOn(!this.musicOn);
       // Off until someone turns it on: a lab full of laptops shouldn't all start playing at once.
@@ -2144,7 +2183,8 @@
       for (const sel of ['#tournament', '#tour-board']) {
         $(sel).addEventListener('click', (ev) => {
           const b = ev.target.closest('[data-tour]');
-          if (b) this.tournamentAction(b.dataset.tour);
+          // New tournament asks for a second press: a double-click is still one.
+          if (b && !(ev.detail > 1 && b.dataset.tour === 'again')) this.tournamentAction(b.dataset.tour);
         });
       }
       $('#tournament').addEventListener('change', (ev) => { if (ev.target.id === 'tour-auto') this.setTourAuto(ev.target.checked); });
@@ -2263,6 +2303,9 @@
       document.addEventListener('keydown', (ev) => {
         // A focused button handles Space/Enter natively, so the shortcuts would fire twice.
         const inField = /^(TEXTAREA|INPUT|SELECT|BUTTON|SUMMARY)$/.test(document.activeElement && document.activeElement.tagName);
+        // A key held down repeats: only its first press counts, or Space would start and pause over and over.
+        // "." may repeat (it steps tick by tick), and Tab keeps moving.
+        if (ev.repeat && !inField && ev.key !== '.' && ev.key !== 'Tab') { if (ev.key === ' ') ev.preventDefault(); return; }
         // In an open dialog, Tab goes round its own buttons instead of wandering to the page behind it.
         const trapTab = (dialog) => {
           const items = [...dialog.querySelectorAll('button, [href], input, select, textarea')].filter((el) => !el.disabled);

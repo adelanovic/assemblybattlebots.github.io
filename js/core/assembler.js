@@ -32,6 +32,8 @@
   // Wide punctuation from other keyboard layouts, and the plain key to type instead.
   const WIDE_PUNCT = { '\uFF1B': ';', '\uFF3B': '[', '\uFF3D': ']', '\uFF03': '#', '\uFF1A': ':' };
   const WIDE_PUNCT_RE = /[\uFF1B\uFF3B\uFF3D\uFF03\uFF1A]/;
+  // Spaces, control and formatting characters, lone accents, and letters that draw nothing.
+  const BLANK_RE = /[\s\p{C}\p{Z}\p{M}\u115F\u1160\u2800\u3164\uFFA0]/gu;
   const DECIMAL_RE = /^[+-]?(\d*\.\d+|\d+\.)$/; // 2.5, .5 and 5.
   const MAX_NAME = 24;
   const ORDINAL = ['first', 'second', 'third'];
@@ -179,6 +181,7 @@
 
     // ---- Line 1: robot name ----
     let name = (lines[0] || '').replace(/^\s*[;#]+/, '').trim();
+    if (!name.replace(BLANK_RE, '')) name = ''; // only invisible characters: a name nobody could see
     const nameCode = name ? codeOnNameLine(name, lines.slice(1).join('\n')) : null;
     if (nameCode) {
       warnings.push({ line: 1, message: `Line 1 is only your robot's name, so "${name}" won't run as code. Put a name on line 1 (like "Rookie") and start your code on line 2.` });

@@ -115,6 +115,7 @@ While a mission runs, your own robots sit out. Click a robot card or **Exit miss
 - **Scoring:** 3 points for 1st place, 2 for 2nd and 1 for 3rd. The last robot standing is 1st, the last one destroyed is 2nd, and so on. At the time limit, survivors rank by health. Robots that finish level share the place and each get its points.
 - **Winner:** most points, then most 1st places. If robots are still level after the last round, only those robots play a tiebreak.
 - **Play all rounds automatically:** with this box ticked in the 🏆 window (off by default, and it can be changed part-way through), the scoreboard stays up for 10 seconds and then the next round starts by itself. **Pause** or Space stops the countdown, and **Next round** skips it. Tiebreaks, and a page that was reloaded, always wait for a click.
+- **Playing again:** on the final scoreboard, **New tournament** (press it twice, because it clears the scores) starts over with the same robots, rounds and arena.
 - **Fair rounds:** every round has a new random seed, shown on the scoreboard. Robots, code, arena and seed are locked until the tournament ends, breakpoints are ignored, and a scored round can't be replayed. Resetting an unfinished round replays the same match.
 - **Saved:** the scores survive a reload or a closed browser. An unfinished round starts again with the same seed. **End tournament…** (in the 🏆 window) clears the scores and unlocks everything.
 

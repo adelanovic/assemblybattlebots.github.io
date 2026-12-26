@@ -70,6 +70,7 @@ const context = {
   performance: { now: () => 0 },
   setTimeout: () => 0,
   clearTimeout() {},
+  clearInterval() {},
   confirm: () => true,
   getComputedStyle: () => ({ lineHeight: '18px', paddingTop: '0', paddingLeft: '0' }),
 };
@@ -1018,6 +1019,57 @@ test('the app says "projectile" throughout, like the student guide', () => {
   const root = path.join(__dirname, '..'), word = new RegExp('bul' + 'let', 'i');
   const walk = (d) => fs.readdirSync(path.join(root, d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(d + '/' + e.name) : [d + '/' + e.name]));
   for (const f of ['index.html', 'README.md', ...walk('js'), ...walk('examples'), 'docs/LANGUAGE.md']) assert.ok(!word.test(fs.readFileSync(path.join(root, f), 'utf8')), f);
+});
+
+test('tournament: the final scoreboard offers a new tournament, which takes two presses', () => {
+  const app = tourApp(2);
+  app.finish([1, 2, 3]);
+  app.playAgain(); app.playAgain();
+  assert.strictEqual(app.tour.round, 1, 'not before the end');
+  assert.ok(app.tour.scored);
+  app.toggleRun(); app.finish([1, 2, 3]);
+  assert.ok(app.tourFinished);
+  app.arenaFull = true;
+  assert.match(app.tourBoardHtml(), /data-tour="again">🏆 New tournament<[\s\S]*data-tour="leave"/);
+  assert.ok(!app.tourBoardHtml().includes('data-tour="next"'));
+  for (const press of ['toggleRun', 'stepOnce', 'resetByHand']) { app.message = ''; app[press](); assert.match(app.message, /Press New tournament/, press); }
+  app.playAgain();
+  assert.match(app.tourBoardHtml(), /Clear these scores and start over\?/);
+  assert.strictEqual(totals(app), 'A6 B4 C2', 'one press changes nothing');
+  let changed = 0;
+  app.changeSong = () => { changed++; };
+  app.nextSong(); // the final round's song
+  app.playAgain();
+  assert.strictEqual(changed, 1, 'round 1 gets another song');
+  assert.deepStrictEqual([app.tour.round, app.tour.rounds, app.tour.scored, app.world.robots.length], [1, 2, false, 3]);
+  assert.strictEqual(totals(app), 'A0 B0 C0');
+  assert.ok(!app.askedAgain);
+});
+
+test('music: after every song failed to load, the next round or the button tries them all again', () => {
+  const app = fakeApp();
+  app.arenaFull = app.musicOn = true;
+  let tries = 0;
+  app.updateMusic = () => { tries++; };
+  app.music = {};
+  app.nextSong();
+  for (let i = 0; i < 5; i++) app.songFailed();
+  assert.strictEqual(app.music, null, 'gave up for now');
+  assert.match(app.message, /couldn't load/);
+  tries = 0;
+  app.changeSong();
+  assert.strictEqual(tries, 1, 'the next round tries again');
+  assert.strictEqual(new Set(Array.from({ length: 5 }, () => app.nextSong())).size, 5, 'with every song');
+});
+
+test('tournament: the second half of a double-click on Next round does not pause it', () => {
+  const app = tourApp(3);
+  app.finish([1, 2, 3]);
+  app.clickRun({ detail: 1 });
+  app.clickRun({ detail: 2 });
+  assert.ok(app.tourIntro != null, 'still about to start');
+  app.clickRun({ detail: 1 });
+  assert.ok(app.tourIntro == null, 'a separate click still pauses');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

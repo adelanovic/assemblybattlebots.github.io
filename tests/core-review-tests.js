@@ -307,5 +307,16 @@ test('tournament: standings add 3/2/1, break ties on 1st places, and share a ran
   assert.deepStrictEqual(rows.map((r) => [r.name, r.points, r.wins, r.rank]), [['b', 6, 2, 1], ['a', 6, 0, 2], ['c', 3, 1, 3], ['d', 3, 1, 3]]);
 });
 
+test('assembler: a name made only of invisible characters is an error, like no name', () => {
+  for (const name of ['​​', '⠀', 'ㅤ ㅤ', ' ', '‍️', '; ​']) {
+    assert.match((BB.assemble(name + '\nWAIT').errors[0] || {}).message || '', /must contain the robot's name/, escape(name));
+  }
+  for (const name of ['Bot', '👨‍👩‍👧', 'مرحبا', '日本語', '​Bot', 'हिन्दी', '!']) {
+    const res = BB.assemble(name + '\nWAIT');
+    assert.deepStrictEqual(res.errors, [], name);
+    assert.strictEqual(res.name, name);
+  }
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
