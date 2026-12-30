@@ -73,7 +73,7 @@
     THREAT_DIST: 'How far away the projectile my RADAR found is. -1 means no danger.',
     THREAT_ANGLE: 'Which way the projectile my RADAR found is.',
     THREAT_HEADING: 'Which way the projectile my RADAR found is flying.',
-    FRONT: 'How far I can drive straight ahead before I hit something.',
+    FRONT: 'How far I can drive straight ahead before I hit a wall or obstacle. It doesn\'t notice other robots.',
     LAST_HIT: 'Ticks since a projectile last hit me (-1 if never).',
     TICK: 'The match clock.',
     ENEMIES: 'How many enemies are still alive.',
@@ -194,9 +194,59 @@
     });
   }
 
+  /** Extra lines for the Reference in Simple view, where the short text above leaves out something that matters. */
+  const MORE = {
+    MOD: 'Like DIV, it crashes if the second value is 0.',
+    PUSH: `The stack holds up to ${C.STACK_SIZE} numbers. CALL uses it too.`,
+    SPEED: `Your speed changes by ${C.ACCELERATION} each tick, so stopping takes a moment too.`,
+    TURN: `Your body turns up to ${C.BODY_TURN_RATE}° each tick, so big turns take a few ticks.`,
+    HEAD: `Your body turns up to ${C.BODY_TURN_RATE}° each tick, the shorter way round.`,
+    AIM: `The turret turns up to ${C.TURRET_TURN_RATE}° each tick, on its own: your body doesn't move.`,
+    SCAN: `Obstacles block the view. SCAN 90 reaches ${BB.World.scanRange(90)} units and SCAN 16 reaches ${BB.World.scanRange(16)}. It looks where the turret points now: an AIM just before it hasn't turned the turret yet.`,
+    RADAR: 'If nothing is coming, THREAT_DIST is -1. It works through obstacles.',
+    CMP: 'The answer is kept until your next CMP.',
+  };
+
+  /** The Reference's first section in Simple view. `backticks` mark code. The exact rules are ISA.LANGUAGE_NOTES. */
+  const BASICS = [
+    'Line 1 is your robot\'s name (up to 24 characters). Your code starts on line 2.',
+    'Write one instruction per line, with a comma between its values: `MOV R0, 5`. Capital letters don\'t matter.',
+    'A `;` starts a comment: a note for people. Your robot skips it.',
+    `\`R0\` to \`R${C.NUM_REGS - 1}\` are boxes (registers). Each one holds one whole number and starts at 0.`,
+    'A name with a colon, like `main:`, is a bookmark (label). `JMP main` jumps to it.',
+    `The match runs in ticks: 60 a second at normal speed. Each tick your robot gets ${C.CYCLES_PER_TICK} coins (cycles). Most instructions cost 1 coin; SCAN and RADAR cost 3.`,
+    '`WAIT` ends your turn until the next tick. If you run out of coins first, your program carries on from there next tick.',
+    'Directions are angles: 0 = right, 90 = down, 180 = left, 270 = up.',
+    'Places are X (left to right) and Y (top to bottom). The top-left corner is 0, 0.',
+    '`.def FAST 4` gives a number a name, so you can write `SPEED FAST`.',
+    `Need more room? Memory has ${C.MEMORY_SIZE} more slots, \`[0]\` to \`[${C.MEMORY_SIZE - 1}]\`: \`MOV [0], R1\`.`,
+    'After the last line, your program starts again from the top.',
+    'A crash, like dividing by 0, stops your program. Your robot keeps following its last orders.',
+  ];
+
+  /** What the words in "ADD dst, src" mean. */
+  const OPERANDS = {
+    dst: 'the box that gets the answer, like `R0` (or a memory slot, like `[0]`)',
+    src: 'a number, or a box to read it from, like `5` or `R1`',
+    target: 'the bookmark (label) to jump to, like `main`',
+    sensor: 'the name of a sensor, like `HEALTH`',
+  };
+
+  const RULES = [
+    ['Arena', `${C.ARENA_W} units wide and ${C.ARENA_H} tall. The Random arena has its obstacles in different places, so find them with FRONT instead of remembering where they are.`],
+    ['Winning', `The last robot standing wins. If time runs out (${C.MAX_TICKS} ticks, or ${Math.floor(C.MAX_TICKS / 3600)} minute ${Math.round(C.MAX_TICKS / 60) % 60} seconds at normal speed), the robot with the most health wins. The same health is a draw.`],
+    ['Tournament', 'Each round, 1st place gets 3 points, 2nd gets 2 and 3rd gets 1. Robots still alive place by health. Destroyed robots come after them, the longest-lasting first.'],
+    ['Firing', `Each hit takes ${C.PROJECTILE_DAMAGE} health. After every shot, the turret needs ${C.FIRE_COOLDOWN} ticks to reload. Projectiles fly ${C.PROJECTILE_SPEED} units each tick.`],
+    ['Crashing', 'Driving into a wall or obstacle stops you. It costs 1 health at speed 2 or 3, and 2 at speed 4 or 5. Pushing into an enemy hurts you both.'],
+    ['Mud', `Brown patches slow you down to speed ${C.MUD_MAX_SPEED}. Projectiles, SCAN and RADAR pass over them.`],
+    ['Teams', 'In 2v2 and 3v3, teammates can\'t hurt each other, and SCAN and RADAR ignore them. The last team standing wins. If time runs out, the team with the most health in total wins.'],
+  ];
+
   BB.explain = {
     instruction: (op) => INSTRUCTIONS[op] || null,
     sensor: (name) => SENSORS[name] || null,
+    more: (op) => MORE[op] || null,
+    BASICS, OPERANDS, RULES,
     REGISTER,
     MEMORY,
     STACK,

@@ -1170,32 +1170,36 @@
     /**
      * The Reference tab, as sections (ids ref-sec-*) whose rows can be linked
      * (ref-ins-OP, ref-sensor-NAME) and filtered by the search box. Simple view
-     * leads with plain language and keeps the exact rules below it.
+     * has the plain-language version (explain.js), the most used sections first; the
+     * full view has the exact rules.
      */
     buildReference() {
       const { INSTRUCTIONS, SENSORS, LANGUAGE_NOTES } = BB.ISA;
-      const described = (plain, exact) => (this.simple && plain
-        ? `${esc(plain)}<div class="ref-exact">${esc(exact)}</div>` : esc(exact));
+      const X = BB.explain, simple = this.simple;
+      const md = (text) => esc(text).replace(/`([^`]+)`/g, '<code>$1</code>');
+      const extra = (text) => (text ? `<div class="ref-more">${md(text)}</div>` : '');
+      const described = (plain, exact, more) => (simple && plain ? esc(plain) + extra(more) : esc(exact));
       const sections = [];
       const add = (id, title, label, body) => sections.push({ id, title, label, body });
       add('basics', 'Language basics', 'Basics', '<ul class="notes">' +
-        LANGUAGE_NOTES.map((n) => `<li>${esc(n).replace(/`([^`]+)`/g, '<code>$1</code>')}</li>`).join('') + '</ul>');
-      add('operands', 'Operands', 'Operands', `<table><tr><td><code>dst</code></td><td>register <code>R0</code>..<code>R7</code> or memory <code>[n]</code>, <code>[Rx]</code>, <code>[Rx+n]</code>, <code>[Rx-n]</code></td></tr>
+        (simple ? X.BASICS : LANGUAGE_NOTES).map((n) => `<li>${md(n)}</li>`).join('') + '</ul>' +
+        (simple ? '<p class="muted">Untick <b>Simple view</b> at the top to see every exact rule.</p>' : ''));
+      add('operands', simple ? 'What dst and src mean' : 'Operands', simple ? 'dst, src' : 'Operands', simple ? '<table class="ref">' + Object.entries(X.OPERANDS).map(([k, v]) => `<tr><td><code>${k}</code></td><td>${md(v)}</td></tr>`).join('') + '</table>' : `<table class="ref"><tr><td><code>dst</code></td><td>register <code>R0</code>..<code>R7</code> or memory <code>[n]</code>, <code>[Rx]</code>, <code>[Rx+n]</code>, <code>[Rx-n]</code></td></tr>
         <tr><td><code>src</code></td><td>anything <code>dst</code> accepts, plus a number or constant</td></tr>
         <tr><td><code>target</code></td><td>a label (where to jump)</td></tr><tr><td><code>sensor</code></td><td>a sensor name (below)</td></tr></table>`);
       for (const group of [...new Set(INSTRUCTIONS.map((ins) => ins.group))]) {
         add(group.toLowerCase(), group, group, '<table class="ref">' + INSTRUCTIONS.filter((ins) => ins.group === group).map((ins) => {
           const form = [ins.op, ins.args.join(', ')].filter(Boolean).join(' ');
           return `<tr id="ref-ins-${ins.op}"><td><code>${esc(form)}</code>${ins.cost > 1 ? `<span class="cost">${ins.cost} ${this.simple ? 'coins' : 'cycles'}</span>` : ''}</td>
-            <td>${described(BB.explain.instruction(ins.op), ins.summary)}<div class="ex">${esc(ins.example)}</div></td></tr>`;
+            <td>${described(X.instruction(ins.op), ins.summary, X.more(ins.op))}<div class="ex">${esc(ins.example)}</div></td></tr>`;
         }).join('') + '</table>');
       }
       add('sensors', 'Sensors: <code>GET dst, NAME</code>', 'Sensors', '<table class="ref">' +
-        SENSORS.map((s) => `<tr id="ref-sensor-${s.name}"><td><code>${s.name}</code></td><td>${described(BB.explain.sensor(s.name), s.desc)}</td></tr>`).join('') + '</table>');
-      add('appearance', 'Appearance header (cosmetic)', 'Appearance', '<table class="ref">' +
-        Object.entries(BB.ISA.APPEARANCE).map(([key, spec]) => `<tr><td><code>.${key} preset</code></td><td>${spec.choices.join(', ')}${spec.numbers ? `, or a number 1 to ${spec.numbers}` : ''}. Default: ${spec.default}.</td></tr>`).join('') +
-        '</table><p>Put these optional directives below the name, before labels, constants or instructions. Each may appear once. They change appearance only: collision size, movement, projectile origin and damage stay the same. Twin turrets still fire one shot.</p>');
-      add('rules', 'Arena rules', 'Rules', '<table class="ref">' + [
+        SENSORS.map((s) => `<tr id="ref-sensor-${s.name}"><td><code>${s.name}</code></td><td>${described(X.sensor(s.name), s.desc)}</td></tr>`).join('') + '</table>');
+      add('appearance', simple ? 'Your robot\'s look' : 'Appearance header (cosmetic)', 'Appearance', '<table class="ref">' +
+        Object.entries(BB.ISA.APPEARANCE).map(([key, spec]) => `<tr><td><code>.${key}${simple ? '' : ' preset'}</code></td><td>${spec.choices.join(', ')}${spec.numbers ? `, or a number 1 to ${spec.numbers}` : ''}. Default: ${spec.default}.</td></tr>`).join('') +
+        '</table>' + (simple ? '<p>Put these right under your robot\'s name, one per line, like <code>.color red</code>. They only change how your robot looks, never how well it fights.</p>' : '<p>Put these optional directives below the name, before labels, constants or instructions. Each may appear once. They change appearance only: collision size, movement, projectile origin and damage stay the same. Twin turrets still fire one shot.</p>'));
+      add('rules', simple ? 'Match rules' : 'Arena rules', 'Rules', '<table class="ref">' + (simple ? X.RULES.map(([k, v]) => [k, esc(v)]) : [
         ['Arena', `${C.ARENA_W} × ${C.ARENA_H}, robot radius ${C.ROBOT_RADIUS}. Layout: Classic, Open, or Random (mirrored obstacles and mud generated from the seed). Don't hard-code obstacle positions; use FRONT and SCAN.`],
         ['Mud', `Brown patches. While your center is in mud, speed is capped at ${C.MUD_MAX_SPEED} either way; GET MUD reads 1. Projectiles, SCAN and RADAR pass over it. Open has none.`],
         ['Budget', `${C.CYCLES_PER_TICK} cycles per robot per tick`],
@@ -1205,7 +1209,13 @@
         ['Sensors', `SCAN cone up to ${C.SCAN_MAX_WIDTH}°, blocked by obstacles. Narrow cones reach farther: range ${C.SCAN_RANGE_FACTOR} / √width (${BB.World.scanRange(C.SCAN_MAX_WIDTH)} at ${C.SCAN_MAX_WIDTH}°, ${BB.World.scanRange(16)} at 16°). RADAR range ${C.RADAR_RANGE}.`],
         ['Victory', `Last robot standing wins. After ${C.MAX_TICKS} ticks, the highest health wins, and equal health is a draw. A practice match with only one robot never ends.`],
         ['Teams', 'In 2v2 / 3v3, teammates are invisible to SCAN and RADAR, can\'t hurt each other, and don\'t count in ENEMIES (use ALLIES). Team B spawns as the mirror image of team A. Last team standing wins; at the time limit, highest total health.'],
-      ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('') + '</table>');
+        ['Tournament', 'Every round scores 3 points for 1st place, 2 for 2nd and 1 for 3rd. Survivors rank by health, then destroyed robots, the longest-lasting first. Equal robots share the place and its points. Most points wins, then most 1st places; a tie for first plays a tiebreak.'],
+      ]).map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('') + '</table>');
+      if (simple) {
+        const first = ['basics', 'operands', 'robot', 'sensors', 'flow', 'rules', 'appearance'];
+        const at = (x) => (first.includes(x.id) ? first.indexOf(x.id) : first.length);
+        sections.sort((a, b) => at(a) - at(b)); // the rest keep their order
+      }
       $('#reference').innerHTML = sections.map((x) => `<section class="ref-sec" id="ref-sec-${x.id}"><h3>${x.title}</h3>${x.body}</section>`).join('');
       $('#ref-jump').innerHTML = sections.map((x) => `<button data-sec="${x.id}">${esc(x.label)}</button>`).join('');
       this.filterReference($('#ref-search').value);

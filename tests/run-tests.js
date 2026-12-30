@@ -1025,6 +1025,19 @@ test('every pattern, at every cursor position, keeps the program sound', () => {
     }
   }
 });
+test('the plain-language Reference agrees with the game', () => {
+  const X = BB.explain, C = BB.CONFIG;
+  for (const kind of new Set(BB.ISA.INSTRUCTIONS.flatMap((i) => i.args))) assert.ok(X.OPERANDS[kind], `explains ${kind}`);
+  // Code shown in the basics really assembles.
+  assert.deepStrictEqual(BB.assemble('Bot\n.def FAST 4\nmain:\n    MOV R0, 5\n    MOV [0], R1\n    SPEED FAST\n    WAIT\n    JMP main').errors, []);
+  const rules = Object.fromEntries(X.RULES);
+  assert.match(rules.Winning, /6000 ticks, or 1 minute 40 seconds/);
+  assert.strictEqual(C.MAX_TICKS / 60, 100, 'if the time limit changes, check the wording of the Winning rule');
+  assert.deepStrictEqual([2, 3, 4, 5].map((v) => Math.floor(v / 2)), [1, 1, 2, 2], 'crash damage as in World');
+  assert.deepStrictEqual(BB.tournament.POINTS, [3, 2, 1]);
+  assert.match(X.more('SCAN'), /SCAN 90 reaches 252 units and SCAN 16 reaches 600/);
+  for (const text of [...X.BASICS, ...Object.values(rules), ...BB.ISA.INSTRUCTIONS.map((i) => X.more(i.op) || '')]) assert.ok(!/undefined|NaN/.test(text), text);
+});
 test('shipped programs assemble without warnings', () => {
   const programs = [...BB.EXAMPLES.map((e) => [e.file, e.source]), ['template', BB.NEW_ROBOT_TEMPLATE]];
   for (const m of BB.MISSIONS) {

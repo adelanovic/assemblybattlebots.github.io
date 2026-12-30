@@ -72,6 +72,7 @@ The app is built for middle-school beginners and experienced programmers alike, 
 
 - **Hover help:** point at any instruction, sensor or register in the editor. Simple view explains it in plain words with beginner-friendly terms ("boxes" for registers, "coins" for cycles), and shows the live value of a register or sensor. With Simple view off, the tooltip shows the technical summary instead.
 - **Trace notes:** Simple view words the last-tick trace as sentences, for example `80 is not less than 30, so keep going` or `Look in a 10° cone: enemy 560 away!`.
+- **Reference tab:** Simple view has a plain-language version with the most used sections first: basics, robot commands, sensors, jumps and match rules. Untick it for the exact rules.
 - **Inspector:** Simple view shows only the registers and sensors your program uses. Untick it to see all 8 registers, the common sensors, the stack, the compare result and cycle use.
 
 The **🎯 Missions** tab has fifteen short challenges in three units. Each one has starter code with one thing to fix, a goal, a hint, and a pass check. When a mission fails, the message says what went wrong (for example "You stopped after 1.0 laps. The goal is 3." or "Every CALL needs a RET").
