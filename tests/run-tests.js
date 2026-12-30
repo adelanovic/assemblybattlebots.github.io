@@ -949,14 +949,81 @@ test('the Insert menu knows where code may go, and when it could never run there
   assert.strictEqual(A.deadAfter('Bot\nl: JMP   l   ; spin\n\n    ; note\n    FIRE', 4), 'JMP l', 'blank and comment lines are skipped');
   // After inserting, the cursor waits on a fresh indented line: under the "code here" comment, or after the pattern.
   for (const s of BB.SNIPPETS) {
-    const { code, cursor } = BB.snippetToInsert(s.id, '');
-    const lines = code.slice(0, cursor).split('\n');
+    const { text, cursor } = BB.planInsert('T\n\nWAIT', 2, s.id);
+    const lines = text.slice(0, cursor).split('\n');
     assert.strictEqual(lines[lines.length - 1], '    ', `${s.id}: an indented blank line`);
-    if (/code here/.test(s.code)) assert.ok(BB.isSnippetPlaceholder(lines[lines.length - 2]), `${s.id}: right under its "code here" comment`);
-    else assert.strictEqual(cursor, code.length, `${s.id}: right after the pattern`);
-    assert.deepStrictEqual(BB.assemble(`T\n${code}\nWAIT`).errors, [], s.id);
+    if (/code here/.test(s.code + (s.tail || ''))) assert.ok(BB.isSnippetPlaceholder(lines[lines.length - 2]), `${s.id}: right under its "code here" comment`);
+    assert.deepStrictEqual(BB.assemble(text).errors, [], s.id);
   }
   assert.strictEqual(BB.isSnippetPlaceholder('    ; <- add the firing line here'), false, 'mission hints are not replaced');
+});
+const insertAt = (src, id) => { const at = src.indexOf('|'); return BB.planInsert(src.replace('|', ''), at, id); };
+const codeLines = (src) => src.split('\n').slice(1).map((l) => l.replace(/;.*/, '').trim().replace(/\s+/g, ' ')).filter(Boolean);
+test('inserting where nothing runs goes above the jump instead', () => {
+  const wall = ['GET R0, FRONT', 'CMP R0, 80', 'JG path_clear', 'TURN 90', 'path_clear:'];
+  for (const src of ['Bot\nmain:\n    WAIT\n    JMP main|', 'Bot\nmain:\n    WAIT\n    JMP main\n\n|\n', 'Bot\nmain:\n    WAIT\n|    JMP main']) {
+    const r = insertAt(src, 'wall');
+    assert.deepStrictEqual(codeLines(r.text), ['main:', 'WAIT', ...wall, 'JMP main'], src);
+    assert.strictEqual(r.note && r.note.kind, src.includes('|    JMP') ? null : 'above');
+  }
+  assert.deepStrictEqual(codeLines(insertAt('Bot\nmain:\n JMP end\n|\nend:\n JMP main', 'wall').text), ['main:', ...wall, 'JMP end', 'end:', 'JMP main']);
+  assert.strictEqual(insertAt('Bot\nmain: JMP main|', 'wall').note.kind, 'dead', 'a label on the jump itself: only warn');
+});
+test('inserting keeps a CMP with its jump, and registers that are still needed', () => {
+  const src = 'Bot\nmain:\n    GET R0, HEALTH\n    CMP R0, 30|\n    JL main\n    WAIT\n    JMP main';
+  const r = insertAt(src, 'wall');
+  assert.deepStrictEqual(r.note, { kind: 'below', line: 'JL main' });
+  assert.deepStrictEqual(codeLines(r.text).slice(1, 5), ['GET R0, HEALTH', 'CMP R0, 30', 'JL main', 'GET R0, FRONT']);
+  // R0 is read by the CMP below, so the pattern takes another register.
+  const busy = codeLines(insertAt(src.replace('|', '').replace('HEALTH', 'HEALTH|'), 'wall').text);
+  assert.deepStrictEqual(busy.slice(1, 7), ['GET R0, HEALTH', 'GET R7, FRONT', 'CMP R7, 80', 'JG path_clear', 'TURN 90', 'path_clear:']);
+  // A repeat inside a repeat counts in its own register.
+  const one = BB.planInsert('Bot\n', 4, 'repeat'), two = BB.planInsert(one.text, one.cursor, 'repeat');
+  assert.match(two.text, /MOV {2}R7, 0 {11}; R7 counts/);
+  const w = new BB.World({ entries: [compile(two.text.replace('repeat2:', 'repeat2:\n    INC R3') + '\n    HALT', 0)], seed: 1 });
+  for (let i = 0; i < 10; i++) w.step();
+  assert.strictEqual(w.robots[0].vm.regs[3], 25, 'the inner part runs 5 x 5 times');
+});
+test('the function pattern goes in two places, and nothing falls into it', () => {
+  const r = insertAt('Bot\nmain:\n    |\n    WAIT\n    JMP main\n', 'function');
+  assert.deepStrictEqual(codeLines(r.text), ['main:', 'CALL my_function', 'WAIT', 'JMP main', 'my_function:', 'RET']);
+  assert.strictEqual(r.note.kind, 'function');
+  assert.match(r.text.slice(0, r.cursor), /my_function:\n    ; code here\n    $/);
+  assert.deepStrictEqual(codeLines(insertAt('Bot\n    FIRE|\n    WAIT', 'function').text), ['FIRE', 'CALL my_function', 'WAIT', 'JMP 0', 'my_function:', 'RET'], 'a program that runs off its end still starts again');
+});
+test('the Insert menu warns about code that runs once and loops that cut code off', () => {
+  const kind = (src, id) => (insertAt(src, id).note || {}).kind;
+  assert.strictEqual(kind('Bot\n|\nmain:\n    WAIT\n    JMP main', 'wall'), 'once');
+  assert.strictEqual(kind('Bot\nmain:\n|\n    WAIT\n    JMP main', 'wall'), undefined);
+  assert.deepStrictEqual(insertAt('Bot\nmain:\n    WAIT\n    JMP main\n|', 'loop').note, { kind: 'loop', second: true, label: 'main2' });
+  assert.strictEqual(insertAt('Bot\n|\n    FIRE', 'loop').note.second, false);
+  assert.strictEqual(kind('Bot\n    SPEED 3\n|', 'loop'), undefined, 'a first loop after some setup');
+});
+test('every pattern, at every cursor position, keeps the program sound', () => {
+  const programs = [BB.NEW_ROBOT_TEMPLATE, ...BB.EXAMPLES.map((e) => e.source), 'Bot', '', 'Bot\n\n    FIRE\n    WAIT\n', 'Bot\nmain:\n    WAIT\n    JMP main'];
+  for (const src of programs) {
+    const was = BB.assist.flow(src), old = src.split('\n');
+    const carets = [];
+    let pos = 0;
+    // Line start, first code character, middle and end behave alike within each stretch.
+    for (const l of old) { const ind = /^\s*/.exec(l)[0].length; carets.push(...new Set([pos, pos + ind, pos + Math.min(l.length, ind + 1), pos + l.length])); pos += l.length + 1; }
+    for (const s of BB.SNIPPETS) for (const c of carets) {
+      const where = `${s.id} at ${c} in ${old[0]}`;
+      const r = BB.planInsert(src, c, s.id), kind = r.note && r.note.kind;
+      const errors = BB.assemble(r.text || 'x').errors;
+      if (src) assert.deepStrictEqual(errors, [], where);
+      // Every line that was there is still there, in order.
+      const left = r.text.split('\n');
+      let k = 0;
+      for (const l of old) if (l.trim()) { while (k < left.length && left[k] !== l) k++; assert.ok(k++ < left.length, `${where}: lost "${l}"`); }
+      if (s.id === 'loop') continue;
+      const now = BB.assist.flow(r.text);
+      assert.ok(!['dead', 'split'].includes(kind), `${where}: ${kind}`);
+      // Nothing that could run before is cut off.
+      const mine = now.instrs.length - was.instrs.length;
+      assert.ok(now.reachable.size >= was.reachable.size && now.reachable.size <= was.reachable.size + mine, where);
+    }
+  }
 });
 test('shipped programs assemble without warnings', () => {
   const programs = [...BB.EXAMPLES.map((e) => [e.file, e.source]), ['template', BB.NEW_ROBOT_TEMPLATE]];

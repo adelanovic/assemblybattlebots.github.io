@@ -1,7 +1,7 @@
 /*
  * snippets.js — Ready-made code patterns for the editor's Insert menu, each
- * with beginner comments. No DOM access: the editor inserts them, and tests
- * check that every one assembles.
+ * with beginner comments, and planInsert, which works out where one goes. No DOM
+ * access: the editor makes the edit, and tests check every pattern at every cursor position.
  *
  * Labels inside a snippet are renamed (skip -> skip2) when the program
  * already uses the name (for a label or a constant), so inserting the same pattern twice still assembles.
@@ -54,10 +54,9 @@ repeat:
     {
       id: 'function',
       title: 'Function (CALL and RET)',
-      code: `    CALL my_function     ; run the function, then come back here
-    HALT                 ; (move the function below your main loop)
-
-; ---- my_function: a chunk of code you can CALL from anywhere ----
+      code: '    CALL my_function     ; run the function, then come back here',
+      // Goes at the end of the program: in the middle of a loop, the robot would run into it.
+      tail: `; ---- my_function: a chunk of code you can CALL from anywhere ----
 my_function:
     ; code here
     RET                  ; go back to the line after the CALL`,
@@ -117,46 +116,153 @@ no_danger:`,
     return found;
   }
 
-  /** Snippet `id`'s code, with any label whose name `program` already uses renamed. */
-  function snippetFor(id, program = '') {
+  /** `fn` applied to the code part of each line: a comment like "skip the next part" stays as written. */
+  const mapCode = (text, fn) => text.split('\n').map((line) => {
+    const c = line.search(/[;#]/);
+    return c < 0 ? fn(line) : fn(line.slice(0, c)) + line.slice(c);
+  }).join('\n');
+
+  /** Snippet `id` as { code, tail }, with any label whose name `program` already uses renamed. */
+  function partsFor(id, program) {
     const s = SNIPPETS.find((x) => x.id === id);
     if (!s) return null;
     const taken = namesIn(program);
-    let code = s.code;
-    for (const label of namesIn(s.code)) {
+    let { code, tail = '' } = s;
+    for (const label of namesIn(`${code}\n${tail}`)) {
       if (!taken.has(label)) continue;
       let n = 2;
       while (taken.has(`${label}${n}`)) n++;
-      // Rename in the code part of each line only: a comment like "skip the next part" stays as written.
       const re = new RegExp(`\\b${label}\\b`, 'gi');
-      code = code.split('\n').map((line) => {
-        const c = line.search(/[;#]/);
-        const body = c < 0 ? line : line.slice(0, c), comment = c < 0 ? '' : line.slice(c);
-        return body.replace(re, (word) => `${word}${n}`) + comment;
-      }).join('\n');
+      const rename = (text) => mapCode(text, (body) => body.replace(re, (word) => `${word}${n}`));
+      code = rename(code); tail = rename(tail);
       taken.add(`${label}${n}`);
     }
-    return code;
+    return { code, tail };
+  }
+
+  /** Snippet `id`'s code in one piece, with clashing labels renamed. */
+  function snippetFor(id, program = '') {
+    const p = partsFor(id, program);
+    return p && (p.tail ? `${p.code}\n\n${p.tail}` : p.code);
   }
 
   /** A snippet's "; code here" comment line, where the student's own code goes. */
   const isSnippetPlaceholder = (line) => /^[ \t]*; (your )?code here/.test(line);
 
+  const ENDS_RE = /^(JMP|RET|HALT)$/;
+  const LABEL_ONLY_RE = /^\s*[A-Za-z_]\w*\s*:/;
+
   /**
-   * Snippet `id`, ready to insert into `program`, as { code, cursor }. The code gets
-   * a blank, indented line for the student's own code: under its "; code here"
-   * comment, or after the whole pattern. `cursor` is where that line's text starts.
+   * Where snippet `id` goes when the cursor is at `caret` in `text`, or null for an unknown id:
+   *   text       the whole program afterwards
+   *   cursor     where the student types next: an indented blank line under the pattern's
+   *              "; code here" comment, or right after the pattern
+   *   between    for a pattern in two places, the program with only the first one in
+   *   note       { kind, line?, label? } when there is something to tell the student:
+   *     'dead'     it can never run where it is (after `line`)
+   *     'loop'     a main loop that cuts off other code, or is cut off itself (`second`: there already was one)
+   *     'split'    it sits between a CMP and the jump that uses it
+   *     'once'     it runs once, outside the program's loop
+   *     'above'    it was put above `line`, because below it nothing runs
+   *     'below'    it was put below `line`, to keep a CMP and its jump together
+   *     'function' the CALL is at the cursor, the function at the end of the program
+   *
+   * It replaces the cursor's line if that is blank or a "; code here" comment, goes above
+   * the line when the cursor is before its code, and below it otherwise, never above the
+   * name and appearance header. From there it moves only if it would break: see 'above' and
+   * 'below'. A register the code around it still needs is swapped for a free one.
    */
-  function snippetToInsert(id, program = '') {
-    const code = snippetFor(id, program);
-    if (code === null) return null;
-    const m = /^([ \t]*); (your )?code here.*$/m.exec(code);
-    const at = m ? m.index + m[0].length : code.length, indent = m ? m[1] : '    ';
-    return { code: `${code.slice(0, at)}\n${indent}${code.slice(at)}`, cursor: at + 1 + indent.length };
+  function planInsert(text, caret, id) {
+    const parts = partsFor(id, text);
+    if (!parts) return null;
+    let { code, tail } = parts;
+    const A = BB.assist, lines = text.split('\n'), was = A.flow(text);
+    const before = text.slice(0, caret).split('\n');
+    const caretRow = before.length - 1, header = A.headerEnd(text), row = Math.max(caretRow, header);
+    const line = lines[row] || '';
+    const replace = row > header && (!line.trim() || isSnippetPlaceholder(line));
+    const above = row > header && row === caretRow && !line.slice(0, before[caretRow].length).trim();
+    const start = replace || above ? row : row + 1;
+    let at = start, note = null; // the snippet goes in front of line `at`
+
+    if (id !== 'loop') { // a main loop starts with a label, and brings its own ending
+      // Right after a JMP, RET or HALT nothing runs: go above it instead.
+      for (;;) {
+        // (`WAIT` stands for the snippet, whose first line is never a label here.)
+        const line = A.deadAfter([...lines.slice(0, at), '    WAIT'].join('\n'), at);
+        if (!line) break;
+        const ends = was.instrs.filter((ins) => ins.row < at).pop();
+        if (LABEL_ONLY_RE.test(lines[ends.row])) { at = start; note = { kind: 'dead', line }; break; }
+        at = ends.row;
+        note = { kind: 'above', line };
+      }
+      // Between a CMP and the jump that uses it, the snippet's own CMP would change the answer: go below the jump.
+      const live = (what) => was.instrs.length > 0 && was.live(what, was.indexAt(at));
+      if (/^\s*CMP\b/m.test(code) && live('CMP') && was.instrs.some((ins) => ins.row < at)) {
+        const from = at;
+        let line = '';
+        while (live('CMP')) {
+          const ins = was.instrs.find((x) => x.row >= at);
+          if (!ins || ENDS_RE.test(ins.op) || lines.slice(at, ins.row + 1).some((l) => LABEL_ONLY_RE.test(l))) { line = ''; break; }
+          at = ins.row + 1;
+          line = lines[ins.row].replace(/[;#].*$/, '').trim().replace(/\s+/g, ' ');
+        }
+        if (line) note = { kind: 'below', line };
+        else { at = from; if (!note || note.kind !== 'dead') note = { kind: 'split' }; }
+      }
+      // Swap registers whose values are still needed.
+      const inText = (t) => new Set((t.replace(/[;#].*$/gm, '').match(/\bR[0-7]\b/gi) || []).map((r) => r.toUpperCase()));
+      const mine = inText(code), theirs = inText(lines.slice(1).join('\n'));
+      const all = ['R7', 'R6', 'R5', 'R4', 'R3', 'R2', 'R1', 'R0']; // students reach for R0 first, so take the last ones
+      for (const r of [...mine]) {
+        if (!live(r)) continue;
+        const free = all.find((x) => !mine.has(x) && !theirs.has(x)) || all.find((x) => !mine.has(x) && !live(x));
+        if (!free) continue; // every register is busy
+        code = code.replace(new RegExp(`\\b${r}\\b`, 'g'), free); // in comments too: "R5 counts how many times"
+        mine.add(free);
+      }
+    }
+
+    // The blank line for the student's own code, marked by its index in the part it belongs to.
+    const open = (part) => {
+      const ls = part.split('\n'), i = ls.findIndex(isSnippetPlaceholder);
+      const k = i < 0 ? ls.length : i + 1;
+      ls.splice(k, 0, i < 0 ? '    ' : /^\s*/.exec(ls[i])[0]);
+      return { ls, k };
+    };
+    const main = tail ? { ls: code.split('\n'), k: 0 } : open(code);
+    // Moved elsewhere, the blank line at the cursor stays.
+    const out = [...lines.slice(0, at), ...main.ls, ...lines.slice(replace && at === start ? at + 1 : at)];
+    let cursorRow = at + main.k, between = null;
+    if (tail) {
+      between = out.join('\n');
+      while (!out[out.length - 1].trim()) out.pop();
+      const last = A.flow(out.join('\n')).instrs.pop();
+      // A program that just runs off its end starts again. Say so, or it would run into the function.
+      const runsOff = !ENDS_RE.test(last.op) || out.slice(last.row + 1).some((l) => LABEL_ONLY_RE.test(l));
+      if (runsOff) out.push('    JMP  0               ; back to the first instruction');
+      const end = open(tail);
+      cursorRow = out.length + 1 + end.k;
+      out.push('', ...end.ls);
+      if (!note) note = { kind: 'function' };
+    }
+    const result = out.join('\n'), now = A.flow(result);
+    const i = now.indexAt(at);
+    if (id === 'loop') {
+      const second = was.instrs.some((ins, k) => ins.op === 'JMP' && ins.target <= k && was.reachable.has(k));
+      const count = main.ls.filter((l) => /^\s*(WAIT|JMP)\b/.test(l)).length;
+      if (!now.reachable.has(i) || now.reachable.size < was.reachable.size + count) {
+        note = { kind: 'loop', second, label: main.ls[0].replace(':', '') };
+      }
+    } else if ((!note || note.kind === 'function') && now.reachable.has(i) && !now.repeats(i)
+      && now.instrs.some((ins, k) => k > i && now.reachable.has(k) && ins.op === 'JMP' && ins.target <= k && ins.target > i)) {
+      note = { kind: 'once' };
+    }
+    return { text: result, cursor: out.slice(0, cursorRow + 1).join('\n').length, between, note };
   }
 
   BB.SNIPPETS = SNIPPETS;
   BB.snippetFor = snippetFor;
   BB.isSnippetPlaceholder = isSnippetPlaceholder;
-  BB.snippetToInsert = snippetToInsert;
+  BB.planInsert = planInsert;
 })(globalThis.BB = globalThis.BB || {});

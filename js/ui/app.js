@@ -192,6 +192,23 @@
     sel.addEventListener('blur', () => { if (browsing) { browsing = false; sel.value = ''; } });
   }
 
+  /** What to say after inserting pattern `title`, as [text, how long to show it]. `note` is from planInsert. */
+  function insertMessage(title, note) {
+    const undo = 'Press Ctrl+Z to take it out';
+    switch (note && note.kind) {
+      case 'above': return [`Inserted "${title}" just above "${note.line}": below that line it would never run.`, 7000];
+      case 'below': return [`Inserted "${title}" just below "${note.line}": that jump needs the CMP before it, so they stay together.`, 7000];
+      case 'function': return [`Inserted a CALL at your cursor. The function itself is at the end of your program: write its code there.`, 7000];
+      case 'once': return [`Heads up: "${title}" is outside your loop here, so it runs only once. ${undo}, click inside your loop, and insert it again.`, 8000];
+      case 'dead': return [`Heads up: this landed right after "${note.line}", so it will never run. ${undo}, click where it should go (inside your loop), and insert it again.`, 8000];
+      case 'split': return [`Heads up: this landed between a CMP and the jump that uses it, so that jump will go wrong. ${undo}, click above the CMP, and insert it again.`, 8000];
+      case 'loop': return [note.second
+        ? `Heads up: your program already has a main loop, and a robot can only stay in one. ${undo}, and put new code inside the loop you have.`
+        : `Heads up: the robot stays in this loop, so the code below it never runs. Move that code inside the loop, above its WAIT.`, 9000];
+      default: return [`Inserted "${title}". Read its comments, then change it to suit your robot.`, undefined];
+    }
+  }
+
   class App {
     static SPEEDS = SPEEDS; // for the tests
     static fileNameFor = fileNameFor;
@@ -609,6 +626,24 @@
       e.breakpoints.clear();
       for (const n of moved) e.breakpoints.add(n);
       if (e === this.selected) this.editor.setBreakpoints(e.breakpoints);
+    }
+
+    /** Put a ready-made pattern in the editor at the cursor (see planInsert), and say where it went if that needs saying. */
+    insertSnippet(s) {
+      const e = this.selected, before = this.editor.value;
+      const plan = BB.planInsert(before, this.editor.input.selectionStart, s.id);
+      // A pattern in two places is one edit, so breakpoints between them are moved here, one place at a time.
+      const marks = plan.between === null ? null
+        : shiftLines(plan.between, plan.text, shiftLines(before, plan.between, [...e.breakpoints]));
+      this.editor.edit(plan.text);
+      if (marks) {
+        e.breakpoints = new Set(marks);
+        this.editor.setBreakpoints(e.breakpoints);
+      }
+      // The cursor waits on a fresh, indented line where the student's own code goes (typing or the next Insert).
+      this.editor.select(plan.cursor);
+      const [text, ms] = insertMessage(s.title, plan.note);
+      this.flash(text, ms);
     }
 
     toggleBreakpoint(line) {
@@ -2205,13 +2240,7 @@
         const s = BB.SNIPPETS.find((x) => x.id === insert.value);
         insert.value = '';
         if (!s || !this.selected) return;
-        const before = this.editor.value, { code, cursor } = BB.snippetToInsert(s.id, before);
-        const at = this.editor.insertBlock(code, { replaceable: BB.isSnippetPlaceholder, below: BB.assist.headerEnd(before) });
-        // The cursor waits on a fresh, indented line where the student's own code goes (typing or the next Insert).
-        this.editor.select(at.from + cursor);
-        const dead = BB.assist.deadAfter(this.editor.value, this.editor.value.slice(0, at.from).split('\n').length - 1);
-        if (dead) this.flash(`Heads up: this landed right after "${dead}", so it will never run. Press Ctrl+Z, click where it should go (inside your loop), and insert it again.`, 8000);
-        else this.flash(`Inserted "${s.title}". Read its comments, then change it to suit your robot.`);
+        this.insertSnippet(s);
       });
 
       // Shortcuts list: the ? button or key; Close, Esc or a click outside the card closes it.

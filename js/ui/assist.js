@@ -5,6 +5,7 @@
  *   wordContext(text, row, index)  what a hovered word means where it is written
  *   stripLineNumbers(text)  pasted code without the line numbers a PDF or web page printed beside it
  *   headerEnd(text), deadAfter(text, row)  where the Insert menu may put code, and whether it can run there
+ *   flow(text)  which lines can run, which run again and again, and which registers are still needed at a line
  */
 (function (BB) {
   'use strict';
@@ -245,5 +246,84 @@
     return null;
   }
 
-  BB.assist = { completions, toggleComments, indentLines, namesIn, wordContext, stripLineNumbers, headerEnd, deadAfter };
+  /** Instructions that overwrite their first operand without reading it. The others with a `dst` read it too. */
+  const WRITE_ONLY = new Set(['MOV', 'POP', 'GET', 'RAND', 'ATAN2', 'SIN', 'COS', 'SQRT']);
+  const REG_RE = /\bR[0-7]\b/gi;
+
+  /**
+   * How a program (or an unfinished draft of one) runs, line by line. Rows are 0-based.
+   *   instrs            [{ row, op, target, labelled }], labelled: a label sits on or just above it
+   *   indexAt(row)      the first instruction at or below `row` (the first one of all past the end: the CPU wraps)
+   *   reachable         Set of instruction indexes that can run
+   *   repeats(i)        true when instruction i can run more than once
+   *   live(what, i)     true when instruction i, or code after it, still needs the value `what` holds now:
+   *                     'R0'..'R7', or 'CMP' for the last comparison
+   */
+  function flow(text) {
+    const instrs = [], labels = Object.create(null);
+    let labelled = false;
+    text.split('\n').forEach((line, row) => {
+      let code = codeOf(line);
+      if (row === 0 || !code || code[0] === '.') return;
+      const m = LABELS_RE.exec(code);
+      if (m) {
+        for (const l of m[0].split(':')) if (l.trim()) labels[l.trim().toUpperCase()] = instrs.length;
+        code = code.slice(m[0].length);
+        labelled = true;
+        if (!code) return;
+      }
+      const [, op, rest] = /^(\S+)\s*(.*)$/.exec(code);
+      instrs.push({ row, op: op.toUpperCase(), args: rest.split(',').map((a) => a.trim().toUpperCase()), labelled });
+      labelled = false;
+    });
+    const n = instrs.length, wrap = (i) => (i >= n ? 0 : i);
+    const afterCalls = [];
+    instrs.forEach((ins, i) => {
+      const spec = INSTRUCTION_MAP[ins.op], kinds = spec ? spec.args : [];
+      if (kinds[0] === 'target') {
+        const a = ins.args[0];
+        const to = /^\d+$/.test(a) ? Number(a) : labels[a];
+        if (to !== undefined && to <= n) ins.target = wrap(to);
+      }
+      if (ins.op === 'CALL') afterCalls.push(wrap(i + 1));
+      ins.reads = new Set(); ins.writes = new Set();
+      ins.args.forEach((a, k) => {
+        const plain = /^R[0-7]$/.test(a);
+        if (kinds[k] === 'dst' && plain) ins.writes.add(a);
+        if (!(kinds[k] === 'dst' && plain && WRITE_ONLY.has(ins.op))) for (const r of a.match(REG_RE) || []) ins.reads.add(r);
+      });
+      if (ins.op === 'CMP') ins.writes.add('CMP');
+      else if (kinds[0] === 'target' && ins.op !== 'JMP' && ins.op !== 'CALL') ins.reads.add('CMP');
+    });
+    const next = instrs.map((ins, i) => {
+      if (ins.op === 'HALT') return [];
+      if (ins.op === 'RET') return afterCalls;
+      if (ins.op === 'JMP' && ins.target !== undefined) return [ins.target];
+      return ins.target === undefined ? [wrap(i + 1)] : [wrap(i + 1), ins.target];
+    });
+    /** Everything reached from `from`; `visit` may return true to go no further along that path. */
+    const walk = (from, visit = () => false) => {
+      const seen = new Set(), todo = [...from];
+      while (todo.length) {
+        const i = todo.pop();
+        if (seen.has(i)) continue;
+        seen.add(i);
+        if (!visit(i)) todo.push(...next[i]);
+      }
+      return seen;
+    };
+    return {
+      instrs,
+      indexAt: (row) => { const i = instrs.findIndex((ins) => ins.row >= row); return i < 0 ? 0 : i; },
+      reachable: walk(n ? [0] : []),
+      repeats: (i) => n > 0 && walk(next[i]).has(i),
+      live: (what, i) => {
+        let needed = false;
+        if (n) walk([i], (k) => { if (instrs[k].reads.has(what)) needed = true; return needed || instrs[k].writes.has(what); });
+        return needed;
+      },
+    };
+  }
+
+  BB.assist = { completions, toggleComments, indentLines, namesIn, wordContext, stripLineNumbers, headerEnd, deadAfter, flow };
 })(globalThis.BB = globalThis.BB || {});

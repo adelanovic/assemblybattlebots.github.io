@@ -256,37 +256,19 @@
       this.tipTimer = setTimeout(() => this.hideTip(), 400);
     }
 
-    /**
-     * Insert a block of lines where the cursor is, as one undoable step. It
-     * replaces the cursor's line if that is blank (or `replaceable(line)`), goes
-     * above the line when the cursor is before its code, and below it otherwise.
-     * Lines 0..`below` (the name and header) stay on top: the block goes after them.
-     * Returns where the block landed, as { from, to } offsets.
-     */
-    insertBlock(text, { replaceable = () => false, below = 0 } = {}) {
-      const ta = this.input;
+    /** Change the code to `v` as one undoable step, touching only the part that differs. */
+    edit(v) {
+      const ta = this.input, old = ta.value;
       ta.focus();
-      const v = ta.value, lines = v.split('\n'), s = ta.selectionStart;
-      const caretLine = v.slice(0, s).split('\n').length - 1;
-      const n = Math.max(caretLine, below);
-      const line = lines[n] || '';
-      const lineStart = lines.slice(0, n).reduce((sum, l) => sum + l.length + 1, 0), lineEnd = lineStart + line.length;
-      const beforeCode = n === caretLine && s <= lineStart + /^\s*/.exec(line)[0].length;
-      let from;
-      if (n > below && (!line.trim() || replaceable(line))) {
-        ta.setSelectionRange(lineStart, lineEnd);
-        from = lineStart;
-        this.insertText(text);
-      } else if (n > below && beforeCode) {
-        ta.setSelectionRange(lineStart, lineStart);
-        from = lineStart;
-        this.insertText(`${text}\n`);
-      } else {
-        ta.setSelectionRange(lineEnd, lineEnd);
-        from = lineEnd + 1;
-        this.insertText(`\n${text}`);
-      }
-      return { from, to: from + text.length };
+      if (v === old) return;
+      let from = 0, tail = 0;
+      const most = Math.min(old.length, v.length);
+      while (from < most && old[from] === v[from]) from++;
+      while (tail < most - from && old[old.length - 1 - tail] === v[v.length - 1 - tail]) tail++;
+      ta.setSelectionRange(from, old.length - tail);
+      this.quietInput = true; // no suggestion list for our own edit
+      this.insertText(v.slice(from, v.length - tail));
+      this.quietInput = false;
     }
 
     /** Select `from`..`to` (just a cursor when equal) and scroll it into view. */
