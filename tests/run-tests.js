@@ -1065,7 +1065,7 @@ function uiHarness(mode = 'ffa') {
   app.selectedId = 0;
   app.mode = mode;
   app.world = new BB.World({ entries: [compile(source, 0), compile('B\nWAIT', 1)], arena: 'open' });
-  app.persist = app.checkDraft = app.renderRoster = app.updatePanels = () => {};
+  app.persist = app.checkDraft = app.renderRoster = app.updatePanels = app.openInspector = () => {};
   app.flash = (message) => { app.message = message; };
   app.editor = { setBreakpoints(lines) { this.breakpoints = [...lines]; } };
   return app;

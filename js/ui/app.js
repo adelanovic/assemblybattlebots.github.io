@@ -254,6 +254,7 @@
       this.lastDrawTime = 0;     // paused frames are drawn less often (see frameBody)
       this.smoothUntil = 0;      // ...except just after a match stops
       this.renderedLogKey = null;
+      this.inspectorShut = false; // the CPU inspector was closed by hand
       this.showCounts = false;  // editor shows how often each line ran
       this.simple = true;       // Simple view: plain-language help, smaller inspector
       this.calmChoice = null;   // Calm effects ticked or unticked by hand; null follows Simple view (applyCalm)
@@ -548,6 +549,7 @@
       const problem = !this.running && this.teamProblem();
       if (problem) { this.flash(problem); return; }
       this.running = !this.running;
+      if (!this.running) this.openInspector();
       this.lastFrameTime = null;
       this.updatePanels(true);
     }
@@ -576,6 +578,7 @@
       this.checkBreakpoint();
       this.checkMissionResult();
       this.checkRoundResult();
+      this.openInspector();
       this.updatePanels(true);
     }
 
@@ -615,6 +618,7 @@
         }
         this.select(r.entryId);
       }
+      this.openInspector();
       this.flash(`Breakpoint: ${r.name} is about to run line ${r.vm.resumeLine}.${also}`, others.length ? 6000 : undefined);
       return true;
     }
@@ -626,6 +630,14 @@
       e.breakpoints.clear();
       for (const n of moved) e.breakpoints.add(n);
       if (e === this.selected) this.editor.setBreakpoints(e.breakpoints);
+    }
+
+    /**
+     * Simple view starts with the CPU inspector closed, leaving room for the code. It opens when there
+     * is something to read: a pause, a Step or a crash. Closed by hand, it stays closed.
+     */
+    openInspector() {
+      if (!this.inspectorShut && !this.tour) $('.inspector').open = true;
     }
 
     /** Put a ready-made pattern in the editor at the cursor (see planInsert), and say where it went if that needs saying. */
@@ -741,6 +753,7 @@
         ? items.map((x) => `<li class="${x.cls}" data-line="${x.line}" tabindex="0" title="Go to line ${x.line}"><b>Line ${x.line}</b> ${esc(x.message)}</li>`).join('')
         : `<li class="ok">✓ Assembles cleanly: ${res.program.length} instructions.</li>`;
       const dirty = e.draft !== e.source;
+      $('#btn-revert').hidden = !dirty; // nothing to undo: one button fewer
       $('#btn-apply').classList.toggle('dirty', dirty);
       $('#btn-apply').textContent = dirty ? 'Apply changes ●' : 'Apply';
       $('#editor-name').textContent = res.name;
@@ -1029,6 +1042,7 @@
         return;
       }
       const vm = r.vm;
+      if (vm.fault && this.faultShown !== vm) { this.faultShown = vm; this.openInspector(); } // once per crash
       const state = vm.fault ? `<span class="bad">${this.simple ? esc(BB.explain.fault(vm.fault)) : `FAULT — ${esc(vm.fault)}`}</span>`
         : !r.alive ? 'destroyed' : vm.halted ? 'halted'
         : vm.resumeLine && !this.running ? `<span class="bp-state">● stopped at breakpoint, line ${vm.resumeLine}</span>`
@@ -2149,6 +2163,7 @@
       this.applyCalm();
       $('#simple-view').checked = this.simple;
       document.body.classList.toggle('simple', this.simple);
+      $('.inspector').open = !this.simple;
       // Match settings come back even when the roster was emptied: only the robots fall back to the examples.
       if (saved && typeof saved === 'object') {
         if (saved.seed) $('#seed').value = String(cleanSeed(saved.seed));
@@ -2212,9 +2227,12 @@
       $('#simple-view').onchange = (ev) => {
         this.simple = ev.target.checked;
         document.body.classList.toggle('simple', this.simple);
+        this.inspectorShut = false;
+        $('.inspector').open = !this.simple;
         this.applyCalm();
         this.persist(); this.updateDebug(); this.buildReference();
       };
+      $('.inspector summary').addEventListener('click', () => { this.inspectorShut = $('.inspector').open; }); // open now: this click closes it
       // Simple view tucks the match settings away; this shows or hides them.
       $('#btn-settings').onclick = () => {
         const open = document.body.classList.toggle('show-settings');

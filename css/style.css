@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark; /* scrollbars and form controls the browser draws */
   --bg: #0f1218;
   --panel: #171b23;
   --panel-2: #1e232d;
@@ -29,7 +30,7 @@ body {
 .bad { color: var(--bad); }
 [hidden] { display: none !important; }
 
-button, select, input[type=number] {
+button, select, input[type=number], input[type=search] {
   background: var(--panel-2);
   color: var(--text);
   border: 1px solid var(--border);
@@ -48,6 +49,8 @@ button.primary:hover { background: #2a72cc; }
 .arena-bar { display: none; }
 body.arena-full .arena-wrap { position: fixed; inset: 0; z-index: 50; min-height: 0; aspect-ratio: auto; align-items: center; background: #06070a; }
 body.arena-full .arena-bar { display: flex; gap: 6px; position: absolute; top: 8px; right: 8px; opacity: .65; }
+/* Wide screens have an empty strip beside the arena: stack the buttons there, off the battlefield. */
+@media (min-aspect-ratio: 5/3) { body.arena-full .arena-bar { flex-direction: column; align-items: stretch; right: 4px; } body.arena-full .arena-bar button { padding: 5px 4px; font-size: 13px; } }
 body.arena-full .arena-bar:hover, body.arena-full .arena-bar:focus-within { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { #btn-run.nudge { animation: none; box-shadow: 0 0 0 3px rgba(79, 163, 255, .6); } }
 button.primary.active { background: #8a5a12; border-color: #b07519; }
@@ -155,7 +158,7 @@ button.card-name:focus-visible { outline: 2px solid var(--accent); outline-offse
 .editor-head button, .editor-head select, .editor-head .opt { white-space: nowrap; }
 .bp-state { color: var(--bad); }
 .editor-head .opt { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; cursor: pointer; }
-.editor-title { flex: 1 1 120px; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor-title { flex: 1 1 100px; min-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .font-size { display: inline-flex; }
 .font-size button { padding-left: 7px; padding-right: 7px; }
 .font-size button:first-child { border-radius: 6px 0 0 6px; }
@@ -210,7 +213,7 @@ button.card-name:focus-visible { outline: 2px solid var(--accent); outline-offse
    and run counts. Over the code (.ce-cover): dimming for lines that never ran. */
 .ce-marks { position: absolute; top: 8px; left: 0; right: 0; pointer-events: none; }
 .ce-band, .ce-count { position: absolute; left: 0; right: 0; height: var(--lh); }
-.ce-count { left: auto; right: 10px; font-size: 11px; color: #8590a6; }
+.ce-count { left: auto; right: 20px; font-size: 11px; color: #8590a6; }
 .ce-band.never { background: rgba(13, 16, 21, .6); }
 .ce-band.exec { background: rgba(255, 201, 77, .14); box-shadow: inset 3px 0 0 var(--warn); }
 .ce-band.fault { background: rgba(255, 107, 107, .18); box-shadow: inset 3px 0 0 var(--bad); }
@@ -246,7 +249,8 @@ button.card-name:focus-visible { outline: 2px solid var(--accent); outline-offse
 .t-br { color: #9aa4b8; }
 
 /* ---------- errors & debug ---------- */
-.errors { list-style: none; margin: 0; padding: 0; max-height: 130px; overflow: auto; font-size: 13px; }
+/* flex: none, or a tall inspector squeezes the messages to nothing. */
+.errors { flex: none; list-style: none; margin: 0; padding: 0; max-height: 130px; overflow: auto; font-size: 13px; }
 .errors li { padding: 4px 8px; border-radius: 4px; margin-bottom: 3px; cursor: pointer; }
 .errors li.error { background: rgba(255, 107, 107, .12); color: #ffb3b3; }
 .errors li.warning { background: rgba(255, 201, 77, .12); color: #ffe099; }
@@ -436,7 +440,7 @@ body.simple:not(.show-settings) .toolbar .advanced { display: none; }
   position: sticky; top: -10px; z-index: 2; margin: -10px -12px 8px; padding: 10px 12px 8px;
   background: var(--panel); border-bottom: 1px solid var(--border); display: grid; gap: 6px;
 }
-#ref-search { width: 100%; box-sizing: border-box; }
+#ref-search { width: 100%; cursor: text; }
 .ref-jump { display: flex; flex-wrap: wrap; gap: 4px; }
 .ref-jump button { padding: 2px 8px; font-size: 12px; }
 .reference .ref-sec[hidden], .reference tr[hidden], .reference li[hidden] { display: none; }

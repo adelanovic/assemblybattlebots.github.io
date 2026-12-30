@@ -715,6 +715,19 @@ test('autocomplete offers operands for ATAN2 (its name has a digit)', () => {
   assert.ok(found && found.items.some((i) => i.text === 'RISE'));
 });
 
+test('Simple view opens the CPU inspector when needed, unless it was closed by hand', () => {
+  reset();
+  const app = Object.create(App.prototype), panel = doc.querySelector('.inspector');
+  app.openInspector();
+  assert.strictEqual(panel.open, true);
+  panel.open = false; app.inspectorShut = true;
+  app.openInspector();
+  assert.strictEqual(panel.open, false, 'closed by hand stays closed');
+  app.inspectorShut = false; app.tour = {};
+  app.openInspector();
+  assert.strictEqual(panel.open, false, 'nor during a tournament');
+});
+
 test('inserted snippets rename labels that clash with a constant', () => {
   for (const dir of ['.def', '.const', '.equ']) {
     const program = 'Bot\n' + dir + ' Repeat 5\n';
